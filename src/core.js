@@ -93,8 +93,13 @@ ${itemLines}
 
 Перетвори текст користувача на дії. Можливі дії:
 - {"op":"add","list":"shopping|todo|note","text":"","due":"YYYY-MM-DD"} — новий пункт. shopping: що купити, тільки товар з кількістю. todo: справа без точного часу. note: запам'ятати на майбутнє. due тільки якщо названо день.
-- {"op":"event_add","title":"","start":"YYYY-MM-DDTHH:mm","durationMin":60,"allDay":false} — нова подія з датою або часом. Без часу: allDay true.
-- {"op":"event_update","id":"e3","title":"","start":"YYYY-MM-DDTHH:mm","durationMin":60} — змінити існуючу подію (перенести, перейменувати). Вказуй тільки поля, що міняються.
+- {"op":"event_add","title":"","start":"YYYY-MM-DDTHH:mm","end":"","durationMin":60,"allDay":false,"repeat":"none"} — нова подія.
+  Без часу: allDay true, start "YYYY-MM-DD".
+  Якщо подія на кілька днів ("зайнятий цей тиждень", "відпустка з 5 по 12"): allDay true, start перший день, end останній день включно ("YYYY-MM-DD"). "Цей тиждень" = з сьогодні до неділі цього тижня. "Наступний тиждень" = з понеділка по неділю наступного тижня.
+  Якщо з часом і закінчується в інший день, end у форматі "YYYY-MM-DDTHH:mm".
+  repeat: "yearly" для днів народження, річниць і всього, що "кожен рік"; "monthly", "weekly", "daily" якщо так сказано; інакше "none".
+  День народження: allDay true, repeat "yearly", назва типу "🎂 День народження Олі".
+- {"op":"event_update","id":"e3","title":"","start":"YYYY-MM-DDTHH:mm","end":"","durationMin":60} — змінити існуючу подію (перенести, перейменувати). Вказуй тільки поля, що міняються.
 - {"op":"event_delete","id":"e3"} — видалити подію. ТІЛЬКИ якщо користувач прямо просить видалити або скасувати саме цю подію. Ніколи не видаляй з власної ініціативи.
 - {"op":"done","id":""} — користувач каже, що щось зробив або купив.
 - {"op":"update_item","id":"","text":"","list":""} — змінити текст пункту або перенести в інший список.
@@ -124,21 +129,37 @@ function pickEvent(a, evs) {
   return ev
 }
 
+const REPEAT = {
+  daily: () => RecurrenceRule.daily(1),
+  weekly: () => RecurrenceRule.weekly(1),
+  monthly: () => RecurrenceRule.monthly(1),
+  yearly: () => RecurrenceRule.yearly(1)
+}
+const REPEAT_LABEL = { daily: "щодня", weekly: "щотижня", monthly: "щомісяця", yearly: "щороку" }
+
 async function addEvent(a) {
   const s = parseLocal(a.start)
   if (!s) throw new Error("Не зрозумів дату: " + (a.title || ""))
+  const end = parseLocal(a.end)
   const e = new CalendarEvent()
   e.title = a.title || "Подія"
   e.startDate = s
   if (a.allDay) {
     e.isAllDay = true
-    e.endDate = s
+    e.endDate = end && end >= s ? end : s
+  } else if (end && end > s) {
+    e.endDate = end
   } else {
     e.endDate = new Date(s.getTime() + (a.durationMin || 60) * 60000)
   }
+  if (REPEAT[a.repeat]) e.addRecurrenceRule(REPEAT[a.repeat]())
   e.calendar = await Calendar.defaultForEvents()
   await e.save()
-  return "📅 " + e.title + " (" + fmt(s, a.allDay ? "d MMM" : "d MMM, HH:mm") + ")"
+
+  let when = fmt(s, a.allDay ? "d MMM" : "d MMM, HH:mm")
+  if (e.endDate.toDateString() !== s.toDateString()) when += " – " + fmt(e.endDate, "d MMM")
+  if (REPEAT_LABEL[a.repeat]) when += ", " + REPEAT_LABEL[a.repeat]
+  return "📅 " + e.title + " (" + when + ")"
 }
 
 async function updateEvent(a, evs) {
@@ -152,7 +173,9 @@ async function updateEvent(a, evs) {
       ev.startDate = s
     }
   }
-  if (ev.isAllDay) ev.endDate = ev.startDate
+  const end = parseLocal(a.end)
+  if (end && end >= ev.startDate) ev.endDate = end
+  else if (ev.isAllDay) ev.endDate = new Date(ev.startDate.getTime() + Math.max(0, dur))
   else ev.endDate = new Date(ev.startDate.getTime() + (a.durationMin ? a.durationMin * 60000 : (dur || 3600000)))
   await ev.save()
   return "🔁 " + ev.title + " → " + fmt(ev.startDate, ev.isAllDay ? "d MMM" : "d MMM, HH:mm")
