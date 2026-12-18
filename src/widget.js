@@ -98,7 +98,7 @@ module.exports.run = async (core) => {
   // ---------- Головний екран: три картки ----------
   const big = fam === "large" || fam === "extraLarge"
   const dark = Color.dynamic(new Color("#ffffff"), new Color("#000000"))
-  w.backgroundColor = Color.dynamic(new Color("#f2f2f7"), new Color("#1c1c1e"))
+  w.backgroundColor = Color.dynamic(new Color("#ffffff"), new Color("#1c1c1e"))
 
   // Приблизний розмір віджета за шириною екрана
   const sw = Math.min(Device.screenSize().width, Device.screenSize().height)
@@ -106,12 +106,8 @@ module.exports.run = async (core) => {
   const H = fam === "small" ? W : (big ? W * 1.05 : W * 0.47)
   const PAD = 10, GAP = 7
 
-  const TINT = {
-    events: ["#fff4e5", "#3a2a12"],
-    todo: ["#e9f8ee", "#15301d"],
-    shopping: ["#ecebff", "#1f1d45"],
-    note: ["#f6ecfb", "#2e1a38"]
-  }
+  // Напівпрозорі кольори: так картки видно і в звичайному, і в тонованому (сірому) режимі iOS.
+  const HEX = { events: "#ff9500", todo: "#34c759", shopping: "#5b5bf6", note: "#af52de" }
 
   function card(parent, key, list, width, height, max) {
     const c = parent.addStack()
@@ -119,7 +115,9 @@ module.exports.run = async (core) => {
     c.size = new Size(width, height)
     c.setPadding(8, 9, 8, 9)
     c.cornerRadius = 14
-    c.backgroundColor = Color.dynamic(new Color(TINT[key][0]), new Color(TINT[key][1]))
+    c.backgroundColor = new Color(HEX[key], 0.13)
+    c.borderWidth = 1
+    c.borderColor = new Color(HEX[key], 0.35)
 
     const head = c.addStack()
     head.centerAlignContent()
@@ -137,10 +135,10 @@ module.exports.run = async (core) => {
       const badge = head.addStack()
       badge.setPadding(1, 5, 1, 5)
       badge.cornerRadius = 7
-      badge.backgroundColor = ACCENTS[key] || accent
+      badge.backgroundColor = new Color(HEX[key], 0.22)
       const bt = badge.addText(String(n))
       bt.font = Font.boldSystemFont(10)
-      bt.textColor = Color.white()
+      bt.textColor = ACCENTS[key] || accent
     }
     c.addSpacer(6)
 
