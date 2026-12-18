@@ -126,6 +126,13 @@ input.edit{width:100%;border:0;background:none;font:inherit;color:inherit;outlin
 .toast{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 80px);background:rgba(40,40,40,.95);color:#fff;border-radius:14px;padding:12px 14px;white-space:pre-line;font-size:15px;opacity:0;transform:translateY(10px);transition:.3s;pointer-events:none;z-index:30}
 .toast.show{opacity:1;transform:none}
 .toast.err{background:#c62828}
+.rem{color:var(--accent)!important}
+.dlg label{display:block;color:var(--sub);font-size:13px;margin:10px 6px 4px}
+.dlg input,.dlg select{width:100%;font-size:17px;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--text);-webkit-appearance:none}
+.dlg .row{display:flex;gap:8px;margin-top:14px}
+.dlg .row button{flex:1;text-align:center;border:0;border-radius:12px;padding:14px;font-size:17px;font-weight:600}
+.dlg .ok{background:var(--accent);color:#fff}
+.dlg .off{background:var(--bg);color:#ff3b30}
 </style></head><body>
 <header><h1 id="title"></h1><div class="sub" id="sub"></div></header>
 <div class="tabs" id="tabs"></div>
@@ -175,6 +182,42 @@ function toast(msg, err){
   var t = $('#toast'); t.textContent = msg; t.className = 'toast show' + (err ? ' err' : '');
   clearTimeout(toastTimer); toastTimer = setTimeout(function(){ t.className = 'toast' + (err ? ' err' : '') }, 3500);
 }
+var WD = ['нд','пн','вт','ср','чт','пт','сб'];
+function parseL(v){ var m = String(v||'').match(/(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/); return m ? new Date(+m[1], m[2]-1, +m[3], +m[4], +m[5]) : null }
+function pad(n){ return (n < 10 ? '0' : '') + n }
+function toLocalStr(d){ return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()) }
+function remLabel(it){
+  var t = parseL(it.remind); if (!t) return '';
+  var hm = pad(t.getHours()) + ':' + pad(t.getMinutes());
+  if (it.repeat === 'daily') return '🔁 щодня ' + hm;
+  if (it.repeat === 'weekdays') return '🔁 по буднях ' + hm;
+  if (it.repeat === 'weekly') return '🔁 щотижня, ' + WD[t.getDay()] + ' ' + hm;
+  if (it.repeat === 'monthly') return '🔁 щомісяця, ' + t.getDate() + ' числа ' + hm;
+  var now = new Date(), tom = new Date(now.getTime() + 86400000);
+  var day = t.toDateString() === now.toDateString() ? 'сьогодні' : t.toDateString() === tom.toDateString() ? 'завтра' : t.toLocaleDateString('uk-UA', {day:'numeric', month:'short'});
+  return '⏰ ' + day + ' ' + hm;
+}
+function remindDialog(it){
+  var bg = $('#sheetbg'), s = $('#sheet');
+  var t = parseL(it.remind) || (function(){ var x = new Date(); x.setHours(x.getHours() + 1, 0, 0, 0); return x })();
+  var rep = it.repeat || 'none';
+  s.innerHTML = '<div class="dlg"><h3>⏰ ' + esc(it.text) + '</h3>' +
+    '<label>Коли нагадати</label><input type="datetime-local" id="rdt" value="' + toLocalStr(t) + '">' +
+    '<label>Повторювати</label><select id="rrep">' +
+    [['none','Один раз'],['daily','Щодня'],['weekdays','По буднях'],['weekly','Щотижня'],['monthly','Щомісяця']].map(function(o){ return '<option value="' + o[0] + '"' + (o[0] === rep ? ' selected' : '') + '>' + o[1] + '</option>' }).join('') +
+    '</select><div class="row">' + (it.remind ? '<button class="off" id="roff">Прибрати</button>' : '') + '<button class="ok" id="rok">Зберегти</button></div>' +
+    '<button class="cancel" id="rcancel" style="display:block;width:100%;border:0;background:none;color:var(--text);font-size:17px;padding:15px 6px;font-weight:600">Скасувати</button></div>';
+  function close(){ bg.classList.remove('show') }
+  $('#rcancel').onclick = close;
+  bg.onclick = function(e){ if (e.target === bg) close() };
+  $('#rok').onclick = function(){
+    var v = $('#rdt').value; if (!v) return;
+    it.remind = v.slice(0, 16); it.repeat = $('#rrep').value;
+    close(); save(); render(); toast(remLabel(it));
+  };
+  if ($('#roff')) $('#roff').onclick = function(){ delete it.remind; delete it.repeat; close(); save(); render(); toast('Нагадування прибрано') };
+  bg.classList.add('show');
+}
 function busy(b){ var a = $('#ai'); a.classList.toggle('busy', b); a.disabled = b }
 
 function render(){
@@ -198,10 +241,20 @@ function render(){
   } else {
     var list = data[tab];
     var open = list.filter(function(i){ return !i.done }), done = list.filter(function(i){ return i.done });
+    if (tab === 'todo') {
+      var key = function(i){
+        var t = parseL(i.remind); if (!t) return Infinity;
+        if (!i.repeat || i.repeat === 'none') return t.getTime();
+        var n = new Date(); n.setHours(t.getHours(), t.getMinutes(), 0, 0);
+        if (n < new Date()) n = new Date(n.getTime() + 86400000);
+        return n.getTime();
+      };
+      open.sort(function(a, b){ var x = key(a), y = key(b); return x === y ? 0 : x < y ? -1 : 1 });
+    }
     $('#sub').textContent = list.length ? (open.length ? 'Залишилось: ' + open.length : 'Все зроблено 🎉') : '';
     if (!list.length) h = '<div class="empty">Тут поки порожньо<small>Напиши внизу і натисни ＋ або ✨</small></div>';
     open.concat(done).forEach(function(it){
-      h += '<div class="item' + (it.done ? ' done' : '') + '" data-id="' + it.id + '"><button class="chk" data-act="chk"></button><div class="txt" data-act="edit">' + esc(it.text) + (it.due ? '<small>до ' + esc(it.due) + '</small>' : '') + '</div><button class="more" data-act="more">⋯</button></div>';
+      h += '<div class="item' + (it.done ? ' done' : '') + '" data-id="' + it.id + '"><button class="chk" data-act="chk"></button><div class="txt" data-act="edit">' + esc(it.text) + (it.remind ? '<small class="rem">' + remLabel(it) + '</small>' : (it.due ? '<small>до ' + esc(it.due) + '</small>' : '')) + '</div><button class="more" data-act="more">⋯</button></div>';
     });
     if (done.length) h += '<button class="clear" id="clear">Очистити виконані (' + done.length + ')</button>';
   }
@@ -237,6 +290,7 @@ function startEdit(it){
 function itemSheet(it){
   var from = tab;
   var acts = [{label:'✏️  Змінити текст', fn:function(){ startEdit(it) }}];
+  if (from === 'todo') acts.push({label:'⏰  ' + (it.remind ? 'Змінити нагадування' : 'Нагадати…'), fn:function(){ setTimeout(function(){ remindDialog(it) }, 260) }});
   Object.keys(NAMES).forEach(function(k){
     if (k === from || k === 'events') return;
     acts.push({label:'➡️  Перенести в ' + ICONS[k] + ' ' + NAMES[k], fn:function(){

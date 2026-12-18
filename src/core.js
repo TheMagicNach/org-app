@@ -19,11 +19,99 @@ async function load() {
   for (const k of Object.keys(LISTS)) if (!Array.isArray(d[k])) d[k] = []
   if (!d.settings) d.settings = {}
   if (!d.settings.lock) d.settings.lock = "shopping"
+  const today = new Date().toDateString()
+  for (const it of d.todo) {
+    if (it.repeat && it.repeat !== "none" && it.done && it.doneDay !== today) it.done = false
+  }
   return d
 }
 
 function save(d) {
+  const today = new Date().toDateString()
+  for (const k of Object.keys(LISTS)) for (const it of d[k]) {
+    if (it.done && !it.doneDay) it.doneDay = today
+    if (!it.done) delete it.doneDay
+  }
   fm.writeString(path, JSON.stringify(d, null, 1))
+  return syncReminders(d).catch(() => {})
+}
+
+// ---------- Нагадування (сповіщення зі звуком) ----------
+const WEEKDAYS_UA = ["нд", "пн", "вт", "ср", "чт", "пт", "сб"]
+
+function remindLabel(it) {
+  const t = parseLocal(it.remind)
+  if (!t) return ""
+  const hm = fmt(t, "HH:mm")
+  switch (it.repeat) {
+    case "daily": return "🔁 щодня " + hm
+    case "weekdays": return "🔁 по буднях " + hm
+    case "weekly": return "🔁 щотижня, " + WEEKDAYS_UA[t.getDay()] + " " + hm
+    case "monthly": return "🔁 щомісяця, " + t.getDate() + " числа " + hm
+    default: {
+      const ds = t.toDateString()
+      const now = new Date()
+      const tom = new Date(now.getTime() + 86400000).toDateString()
+      const day = ds === now.toDateString() ? "сьогодні" : ds === tom ? "завтра" : fmt(t, "d MMM")
+      return "⏰ " + day + " " + hm
+    }
+  }
+}
+
+// Список сповіщень, які мають існувати для пункту: [{id, sig, setup(n)}]
+function plan(it) {
+  const t = parseLocal(it.remind)
+  if (!t) return []
+  const rep = it.repeat || "none"
+  const h = t.getHours(), m = t.getMinutes()
+  const base = "org-" + it.id
+  const sig = [it.text, it.remind, rep].join("|")
+  if (rep === "none") {
+    if (it.done || t <= new Date()) return []
+    return [{ id: base, sig, setup: n => n.setTriggerDate(t) }]
+  }
+  if (rep === "daily") return [{ id: base, sig, setup: n => n.setDailyTrigger(h, m, true) }]
+  if (rep === "weekly") return [{ id: base, sig, setup: n => n.setWeeklyTrigger(t.getDay() + 1, h, m, true) }]
+  if (rep === "weekdays") return [2, 3, 4, 5, 6].map(wd => ({ id: base + "-" + wd, sig, setup: n => n.setWeeklyTrigger(wd, h, m, true) }))
+  if (rep === "monthly") {
+    // Щомісячні: плануємо наступні 6 разів наперед
+    const out = []
+    for (let i = 0; out.length < 6 && i < 12; i++) {
+      const x = new Date(t.getFullYear(), t.getMonth() + i, t.getDate(), h, m)
+      if (x > new Date()) out.push({ id: base + "-m" + i, sig, setup: n => n.setTriggerDate(x) })
+    }
+    return out
+  }
+  return []
+}
+
+async function syncReminders(d) {
+  const want = {}
+  for (const it of d.todo) for (const p of plan(it)) want[p.id] = { p, it }
+  const pending = await Notification.allPending()
+  const remove = []
+  const have = {}
+  for (const n of pending) {
+    if (!n.identifier || !n.identifier.startsWith("org-")) continue
+    const w = want[n.identifier]
+    if (!w || !n.userInfo || n.userInfo.sig !== w.p.sig) remove.push(n.identifier)
+    else have[n.identifier] = true
+  }
+  if (remove.length) Notification.removePending(remove)
+  for (const id of Object.keys(want)) {
+    if (have[id]) continue
+    const { p, it } = want[id]
+    const n = new Notification()
+    n.identifier = id
+    n.title = "⏰ " + it.text
+    n.body = remindLabel(it)
+    n.sound = "alert"
+    n.threadIdentifier = "org-reminders"
+    n.userInfo = { sig: p.sig }
+    n.openURL = "scriptable:///run/Org?mode=lists&list=todo"
+    p.setup(n)
+    await n.schedule()
+  }
 }
 
 function newId() {
@@ -80,7 +168,7 @@ async function askGemini(text, evs, d) {
   ).join("\n") || "(немає)"
 
   const itemLines = Object.keys(LISTS).flatMap(k =>
-    d[k].filter(i => !i.done).map(i => i.id + " | " + k + " | " + i.text)
+    d[k].filter(i => !i.done).map(i => i.id + " | " + k + " | " + i.text + (i.remind ? " | нагадування " + i.remind + (i.repeat && i.repeat !== "none" ? " " + i.repeat : "") : ""))
   ).join("\n") || "(немає)"
 
   const prompt = `Ти органайзер. Зараз ${fmt(new Date(), "yyyy-MM-dd'T'HH:mm, EEEE")} (Фінляндія).
@@ -92,7 +180,11 @@ ${evLines}
 ${itemLines}
 
 Перетвори текст користувача на дії. Можливі дії:
-- {"op":"add","list":"shopping|todo|note","text":"","due":"YYYY-MM-DD"} — новий пункт. shopping: що купити, тільки товар з кількістю. todo: справа без точного часу. note: запам'ятати на майбутнє. due тільки якщо названо день.
+- {"op":"add","list":"shopping|todo|note","text":"","due":"YYYY-MM-DD","remind":"","repeat":"none"} — новий пункт. shopping: що купити, тільки товар з кількістю. todo: справа, яку треба зробити. note: запам'ятати на майбутнє. due тільки якщо названо день.
+  Нагадування: якщо для справи названо час ("о 18", "завтра о 10 замести квартиру", "нагадай о 20 подзвонити мамі"), це todo з remind "YYYY-MM-DDTHH:mm", а НЕ подія календаря.
+  Рутина, що повторюється ("щодня о 8 зарядка", "кожен понеділок о 19 винести сміття", "по буднях о 7 ліки"): todo з remind (найближчий такий день і час) і repeat "daily" | "weekdays" | "weekly" | "monthly".
+  Якщо час не названо, remind порожній.
+Календар (event_add) тільки для зустрічей, візитів, подій з іншими людьми, днів народження, поїздок, зайнятості на кілька днів. Особисті справи з часом ("прибрати", "купити", "подзвонити", "зробити") — це todo з remind.
 - {"op":"event_add","title":"","start":"YYYY-MM-DDTHH:mm","end":"","durationMin":60,"allDay":false,"repeat":"none"} — нова подія.
   Без часу: allDay true, start "YYYY-MM-DD".
   Якщо подія на кілька днів ("зайнятий цей тиждень", "відпустка з 5 по 12"): allDay true, start перший день, end останній день включно ("YYYY-MM-DD"). "Цей тиждень" = з сьогодні до неділі цього тижня. "Наступний тиждень" = з понеділка по неділю наступного тижня.
@@ -102,7 +194,7 @@ ${itemLines}
 - {"op":"event_update","id":"e3","title":"","start":"YYYY-MM-DDTHH:mm","end":"","durationMin":60} — змінити існуючу подію (перенести, перейменувати). Вказуй тільки поля, що міняються.
 - {"op":"event_delete","id":"e3"} — видалити подію. ТІЛЬКИ якщо користувач прямо просить видалити або скасувати саме цю подію. Ніколи не видаляй з власної ініціативи.
 - {"op":"done","id":""} — користувач каже, що щось зробив або купив.
-- {"op":"update_item","id":"","text":"","list":""} — змінити текст пункту або перенести в інший список.
+- {"op":"update_item","id":"","text":"","list":"","remind":"","repeat":""} — змінити текст, перенести в інший список, змінити або додати час нагадування чи повтор. Вказуй тільки поля, що міняються. Щоб прибрати нагадування: remind "off".
 Якщо користувач говорить про існуючу подію чи пункт, використовуй їх id, а не створюй нові.
 Пиши коротко, з великої літери, тією ж мовою, що й користувач. Не вигадуй зайвого.
 Відповідь тільки JSON: {"actions":[...]}
@@ -207,8 +299,12 @@ async function process(text) {
       if (a.op === "add" && LISTS[a.list] && a.text) {
         const entry = { id: newId(), text: a.text, done: false, created: Date.now() }
         if (a.due) entry.due = a.due
+        if (a.list === "todo" && parseLocal(a.remind) && /T\d{2}:\d{2}/.test(a.remind)) {
+          entry.remind = a.remind
+          entry.repeat = ["daily", "weekdays", "weekly", "monthly"].includes(a.repeat) ? a.repeat : "none"
+        }
         d[a.list].push(entry)
-        lines.push(LISTS[a.list].split(" ")[0] + " " + a.text)
+        lines.push(LISTS[a.list].split(" ")[0] + " " + a.text + (entry.remind ? " · " + remindLabel(entry) : ""))
       } else if (a.op === "event_add") {
         lines.push(await addEvent(a))
       } else if (a.op === "event_update") {
@@ -222,11 +318,15 @@ async function process(text) {
         const f = findItem(d, a.id)
         if (f) {
           if (a.text) f.item.text = a.text
+          if (a.remind === "off") { delete f.item.remind; delete f.item.repeat }
+          else if (a.remind && parseLocal(a.remind)) f.item.remind = a.remind
+          if (a.repeat && ["none", "daily", "weekdays", "weekly", "monthly"].includes(a.repeat)) f.item.repeat = a.repeat
+          if (f.item.remind && (a.remind || a.repeat)) lines.push("⏰ " + f.item.text + " · " + remindLabel(f.item))
           if (a.list && LISTS[a.list] && a.list !== f.list) {
             d[f.list] = d[f.list].filter(i => i.id !== f.item.id)
             d[a.list].push(f.item)
             lines.push("➡️ " + f.item.text + " → " + LISTS[a.list])
-          } else {
+          } else if (a.text) {
             lines.push("✏️ " + f.item.text)
           }
         }
@@ -235,8 +335,8 @@ async function process(text) {
       lines.push("⚠️ " + e.message)
     }
   }
-  save(d)
+  await save(d)
   return lines
 }
 
-module.exports = { LISTS, load, save, newId, parseLocal, fmt, eventsBetween, ensureKey, process }
+module.exports = { LISTS, load, save, newId, parseLocal, fmt, eventsBetween, ensureKey, process, remindLabel, syncReminders }

@@ -33,7 +33,21 @@ module.exports.run = async (core) => {
   function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1) }
 
   function items(key, n) {
-    return d[key].filter(i => !i.done).slice(0, n).map(i => ({ title: i.text }))
+    let list = d[key].filter(i => !i.done)
+    if (key === "todo") {
+      const next = i => {
+        const t = core.parseLocal(i.remind)
+        if (!t || !/T\d/.test(i.remind)) return Infinity
+        if (!i.repeat || i.repeat === "none") return t.getTime()
+        const x = new Date(); x.setHours(t.getHours(), t.getMinutes(), 0, 0)
+        return x < now ? x.getTime() + 86400000 : x.getTime()
+      }
+      list = list.slice().sort((a, b) => next(a) - next(b))
+    }
+    return list.slice(0, n).map(i => {
+      const t = i.remind && /T\d/.test(i.remind) ? core.parseLocal(i.remind) : null
+      return { title: (t ? core.fmt(t, "HH:mm") + " " : "") + i.text }
+    })
   }
 
   async function rows(key, n) {
