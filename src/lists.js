@@ -127,6 +127,20 @@ input.edit{width:100%;border:0;background:none;font:inherit;color:inherit;outlin
 .toast.show{opacity:1;transform:none}
 .toast.err{background:#c62828}
 .rem{color:var(--accent)!important}
+header{position:relative}
+#hist{position:absolute;right:16px;top:calc(env(safe-area-inset-top) + 20px);border:0;background:var(--card);color:var(--text);border-radius:18px;padding:7px 12px;font-size:15px;font-weight:600}
+.sw{position:relative;margin-bottom:8px;border-radius:16px;overflow:hidden}
+.sw .item{margin-bottom:0;position:relative;z-index:1;transition:transform .2s ease}
+.sw.drag .item{transition:none}
+.sw .bg{position:absolute;inset:0;display:flex;align-items:center;justify-content:space-between;padding:0 22px;font-size:15px;font-weight:700;color:#fff}
+.sw .bg.l{background:#34c759}
+.sw .bg.r{background:#ff3b30;justify-content:flex-end}
+.sw.out{max-height:0!important;margin-bottom:0;opacity:0;transition:all .25s ease}
+.hrow{display:flex;align-items:center;gap:10px;padding:12px 6px;border-bottom:1px solid var(--line)}
+.hrow .t{flex:1;min-width:0}
+.hrow .t small{display:block;color:var(--sub);font-size:12px;margin-top:2px}
+.hrow button{width:auto!important;border:0!important;background:var(--bg)!important;border-radius:14px;padding:8px 12px!important;font-size:14px!important;color:var(--accent)!important}
+.hlist{max-height:55vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .dlg label{display:block;color:var(--sub);font-size:13px;margin:10px 6px 4px}
 .dlg input,.dlg select{width:100%;font-size:17px;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--text);-webkit-appearance:none}
 .dlg .row{display:flex;gap:8px;margin-top:14px}
@@ -134,7 +148,7 @@ input.edit{width:100%;border:0;background:none;font:inherit;color:inherit;outlin
 .dlg .ok{background:var(--accent);color:#fff}
 .dlg .off{background:var(--bg);color:#ff3b30}
 </style></head><body>
-<header><h1 id="title"></h1><div class="sub" id="sub"></div></header>
+<header><h1 id="title"></h1><div class="sub" id="sub"></div><button id="hist">🕘 Історія</button></header>
 <div class="tabs" id="tabs"></div>
 <main id="main"></main>
 <div class="bar">
@@ -254,7 +268,7 @@ function render(){
     $('#sub').textContent = list.length ? (open.length ? 'Залишилось: ' + open.length : 'Все зроблено 🎉') : '';
     if (!list.length) h = '<div class="empty">Тут поки порожньо<small>Напиши внизу і натисни ＋ або ✨</small></div>';
     open.concat(done).forEach(function(it){
-      h += '<div class="item' + (it.done ? ' done' : '') + '" data-id="' + it.id + '"><button class="chk" data-act="chk"></button><div class="txt" data-act="edit">' + esc(it.text) + (it.remind ? '<small class="rem">' + remLabel(it) + '</small>' : (it.due ? '<small>до ' + esc(it.due) + '</small>' : '')) + '</div><button class="more" data-act="more">⋯</button></div>';
+      h += '<div class="sw" data-sw="' + it.id + '"><div class="bg l">' + (it.done ? '↩︎ Повернути' : '✓ Готово') + '</div><div class="bg r" style="display:none">Видалити 🗑</div><div class="item' + (it.done ? ' done' : '') + '" data-id="' + it.id + '"><button class="chk" data-act="chk"></button><div class="txt" data-act="edit">' + esc(it.text) + (it.remind ? '<small class="rem">' + remLabel(it) + '</small>' : (it.due ? '<small>до ' + esc(it.due) + '</small>' : '')) + '</div><button class="more" data-act="more">⋯</button></div></div>';
     });
     if (done.length) h += '<button class="clear" id="clear">Очистити виконані (' + done.length + ')</button>';
   }
@@ -300,10 +314,89 @@ function itemSheet(it){
     }});
   });
   acts.push({label:'🗑  Видалити', cls:'red', fn:function(){
-    data[from] = data[from].filter(function(x){ return x.id !== it.id }); save(); render();
+    removeItem(from, it); save(); render(); toast('Видалено · є в 🕘 Історії');
   }});
   sheet(it.text, acts);
 }
+
+var DAY = 86400000;
+function removeItem(from, it){
+  data[from] = data[from].filter(function(x){ return x.id !== it.id });
+  data.history = data.history || [];
+  var h = JSON.parse(JSON.stringify(it)); h.list = from; h.removedAt = Date.now();
+  data.history.unshift(h);
+}
+function ago(t){
+  var d = Math.floor((Date.now() - t) / DAY);
+  if (d <= 0) return 'сьогодні'; if (d === 1) return 'вчора'; return d + ' дн. тому';
+}
+function historySheet(){
+  var bg = $('#sheetbg'), s = $('#sheet');
+  var hist = (data.history || []);
+  var h = '<h3>🕘 Історія за 7 днів · тапни «Повернути»</h3><div class="hlist">';
+  if (!hist.length) h += '<div class="empty" style="padding:30px">Порожньо</div>';
+  hist.forEach(function(x, i){
+    h += '<div class="hrow"><div class="t">' + (x.done ? '✓ ' : '') + esc(x.text) + '<small>' + ICONS[x.list] + ' ' + NAMES[x.list] + ' · ' + ago(x.removedAt) + '</small></div><button data-restore="' + i + '">↩︎ Повернути</button></div>';
+  });
+  h += '</div>';
+  if (hist.length) h += '<button class="red" id="hclear">Очистити історію</button>';
+  h += '<button class="cancel" id="hclose">Закрити</button>';
+  s.innerHTML = h;
+  function close(){ bg.classList.remove('show') }
+  $('#hclose').onclick = close;
+  bg.onclick = function(e){ if (e.target === bg) close() };
+  if ($('#hclear')) $('#hclear').onclick = function(){ data.history = []; save(); close() };
+  s.querySelectorAll('[data-restore]').forEach(function(b){
+    b.onclick = function(){
+      var x = data.history.splice(+b.dataset.restore, 1)[0];
+      var list = x.list; delete x.list; delete x.removedAt; x.done = false;
+      data[list].push(x); save(); render(); historySheet(); toast('Повернуто в ' + NAMES[list]);
+    };
+  });
+  bg.classList.add('show');
+}
+$('#hist').onclick = historySheet;
+
+// ---------- Свайпи: вправо = виконано, вліво = видалити ----------
+var sx = 0, sy = 0, dx = 0, swEl = null, swiping = false, justSwiped = false;
+$('#main').addEventListener('touchstart', function(e){
+  var el = e.target.closest('.sw'); if (!el || e.target.tagName === 'INPUT') return;
+  swEl = el; sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = 0; swiping = false;
+}, {passive:true});
+$('#main').addEventListener('touchmove', function(e){
+  if (!swEl) return;
+  var mx = e.touches[0].clientX - sx, my = e.touches[0].clientY - sy;
+  if (!swiping){
+    if (Math.abs(mx) > 12 && Math.abs(mx) > Math.abs(my) * 1.3){ swiping = true; swEl.classList.add('drag') }
+    else if (Math.abs(my) > 12){ swEl = null; return }
+    else return;
+  }
+  e.preventDefault();
+  dx = mx;
+  swEl.querySelector('.bg.l').style.display = dx > 0 ? 'flex' : 'none';
+  swEl.querySelector('.bg.r').style.display = dx < 0 ? 'flex' : 'none';
+  swEl.querySelector('.item').style.transform = 'translateX(' + dx + 'px)';
+}, {passive:false});
+$('#main').addEventListener('touchend', function(){
+  if (!swEl) return;
+  var el = swEl; swEl = null;
+  if (!swiping) return;
+  justSwiped = true; setTimeout(function(){ justSwiped = false }, 350);
+  el.classList.remove('drag');
+  var it = findItem(el.dataset.sw);
+  var row = el.querySelector('.item');
+  if (it && dx > 90){
+    row.style.transform = 'translateX(100%)';
+    setTimeout(function(){ it.done = !it.done; save(); render() }, 180);
+  } else if (it && dx < -90){
+    row.style.transform = 'translateX(-100%)';
+    el.style.maxHeight = el.offsetHeight + 'px';
+    setTimeout(function(){ el.classList.add('out') }, 150);
+    setTimeout(function(){ removeItem(tab, it); save(); render(); toast('Видалено · є в 🕘 Історії') }, 400);
+  } else {
+    row.style.transform = '';
+  }
+});
 
 function openCal(ev){ send({type:'openCal', start:ev.start}) }
 
@@ -312,7 +405,8 @@ $('#tabs').onclick = function(e){
   tab = b.dataset.k; save(); render(); window.scrollTo(0, 0);
 };
 $('#main').onclick = function(e){
-  if (e.target.id === 'clear'){ data[tab] = data[tab].filter(function(i){ return !i.done }); save(); render(); return }
+  if (justSwiped) return;
+  if (e.target.id === 'clear'){ data[tab].filter(function(i){ return i.done }).forEach(function(i){ removeItem(tab, i) }); save(); render(); toast('Перенесено в 🕘 Історію'); return }
   var more = e.target.closest('[data-evmore]');
   if (more){
     var ev = events[+more.dataset.evmore];

@@ -19,6 +19,9 @@ async function load() {
   for (const k of Object.keys(LISTS)) if (!Array.isArray(d[k])) d[k] = []
   if (!d.settings) d.settings = {}
   if (!d.settings.lock) d.settings.lock = "shopping"
+  // Історія видаленого: тримаємо 7 днів, максимум 300 записів
+  d.history = (Array.isArray(d.history) ? d.history : [])
+    .filter(h => h && Date.now() - (h.removedAt || 0) < 7 * 86400000).slice(0, 300)
   const today = new Date().toDateString()
   for (const it of d.todo) {
     if (it.repeat && it.repeat !== "none" && it.done && it.doneDay !== today) it.done = false
