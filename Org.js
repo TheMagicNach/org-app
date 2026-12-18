@@ -8,7 +8,7 @@ if (!fm.isDirectory(dir)) fm.createDirectory(dir, true)
 const stamp = fm.joinPath(dir, "synced.txt")
 const have = FILES.every(f => fm.fileExists(fm.joinPath(dir, f)))
 const last = fm.fileExists(stamp) ? +fm.readString(stamp) : 0
-const maxAge = (config.runsInWidget ? 30 : 1) * 60000
+const maxAge = (config.runsInWidget ? 10 : 1) * 60000
 
 if (!have || Date.now() - last > maxAge) {
   try {

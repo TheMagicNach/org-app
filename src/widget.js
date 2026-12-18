@@ -95,77 +95,116 @@ module.exports.run = async (core) => {
     return
   }
 
-  // ---------- Головний екран ----------
-  w.backgroundColor = Color.dynamic(new Color("#ffffff"), new Color("#1c1c1e"))
+  // ---------- Головний екран: три картки ----------
   const big = fam === "large" || fam === "extraLarge"
+  const dark = Color.dynamic(new Color("#ffffff"), new Color("#000000"))
+  w.backgroundColor = Color.dynamic(new Color("#f2f2f7"), new Color("#1c1c1e"))
 
-  function column(parent, key, list, width, max) {
-    const col = parent.addStack()
-    col.layoutVertically()
-    col.size = new Size(width, 0)
+  // Приблизний розмір віджета за шириною екрана
+  const sw = Math.min(Device.screenSize().width, Device.screenSize().height)
+  const W = fam === "small" ? sw * 0.42 : sw - 2 * Math.round(sw * 0.068)
+  const H = fam === "small" ? W : (big ? W * 1.05 : W * 0.47)
+  const PAD = 10, GAP = 7
 
-    const head = col.addStack()
+  const TINT = {
+    events: ["#fff4e5", "#3a2a12"],
+    todo: ["#e9f8ee", "#15301d"],
+    shopping: ["#ecebff", "#1f1d45"],
+    note: ["#f6ecfb", "#2e1a38"]
+  }
+
+  function card(parent, key, list, width, height, max) {
+    const c = parent.addStack()
+    c.layoutVertically()
+    c.size = new Size(width, height)
+    c.setPadding(8, 9, 8, 9)
+    c.cornerRadius = 14
+    c.backgroundColor = Color.dynamic(new Color(TINT[key][0]), new Color(TINT[key][1]))
+
+    const head = c.addStack()
     head.centerAlignContent()
     const ic = head.addText(TITLES[key].split(" ")[0])
-    ic.font = Font.systemFont(12)
-    head.addSpacer(3)
+    ic.font = Font.systemFont(13)
+    head.addSpacer(4)
     const name = head.addText(TITLES[key].split(" ").slice(1).join(" "))
     name.font = Font.boldSystemFont(12)
     name.textColor = ACCENTS[key] || accent
     name.lineLimit = 1
+    name.minimumScaleFactor = 0.8
     head.addSpacer()
     const n = key === "events" ? list.length : count(key)
     if (n) {
-      const c = head.addText(String(n))
-      c.font = Font.boldSystemFont(11)
-      c.textColor = dim
+      const badge = head.addStack()
+      badge.setPadding(1, 5, 1, 5)
+      badge.cornerRadius = 7
+      badge.backgroundColor = ACCENTS[key] || accent
+      const bt = badge.addText(String(n))
+      bt.font = Font.boldSystemFont(10)
+      bt.textColor = Color.white()
     }
-    col.addSpacer(6)
+    c.addSpacer(6)
 
     if (!list.length) {
-      const e = col.addText(key === "events" ? "Вільний тиждень" : "Порожньо")
-      e.font = Font.systemFont(12)
+      c.addSpacer()
+      const e = c.addText(key === "events" ? "Вільно 🙌" : key === "shopping" ? "Нічого купувати" : "Все зроблено ✓")
+      e.font = Font.mediumSystemFont(11)
       e.textColor = dim
+      e.centerAlignText()
+      c.addSpacer()
+      return
     }
-    for (const r of list.slice(0, max)) {
+    const shown = list.slice(0, max)
+    shown.forEach((r, i) => {
       if (r.when !== undefined) {
-        const t1 = col.addText(r.when)
+        const t1 = c.addText(r.when)
         t1.font = Font.semiboldSystemFont(10)
-        t1.textColor = r.today ? (ACCENTS.events) : dim
+        t1.textColor = r.today ? ACCENTS.events : dim
         t1.lineLimit = 1
-        const t2 = col.addText(r.title)
-        t2.font = Font.systemFont(12)
+        const t2 = c.addText(r.title)
+        t2.font = Font.mediumSystemFont(12)
         t2.textColor = fg
         t2.lineLimit = 1
-        col.addSpacer(4)
+        if (i < shown.length - 1) c.addSpacer(4)
       } else {
-        const t = col.addText("• " + r.title)
-        t.font = Font.systemFont(12)
+        const row = c.addStack()
+        row.centerAlignContent()
+        const dot = row.addText("○")
+        dot.font = Font.systemFont(10)
+        dot.textColor = ACCENTS[key] || accent
+        row.addSpacer(4)
+        const t = row.addText(r.title)
+        t.font = Font.mediumSystemFont(12)
         t.textColor = fg
-        t.lineLimit = big ? 2 : 1
-        col.addSpacer(3)
+        t.lineLimit = 1
+        if (i < shown.length - 1) c.addSpacer(3)
       }
+    })
+    const more = (key === "events" ? list.length : count(key)) - shown.length
+    c.addSpacer()
+    if (more > 0) {
+      const m = c.addText("+ ще " + more)
+      m.font = Font.semiboldSystemFont(10)
+      m.textColor = dim
     }
-    col.addSpacer()
   }
 
   if (mode === "all") {
-    w.setPadding(12, 12, 12, 12)
+    w.setPadding(PAD, PAD, PAD, PAD)
     const row = w.addStack()
     row.layoutHorizontally()
-    row.topAlignContent()
-    const width = fam === "extraLarge" ? 220 : 98
+    const cw = Math.floor((W - 2 * PAD - 2 * GAP) / 3)
+    const ch = Math.floor(H - 2 * PAD)
     const maxEv = big ? 7 : 3
     const maxIt = big ? 12 : 5
-    column(row, "events", await rows("events", maxEv), width, maxEv)
-    row.addSpacer(8)
-    column(row, "todo", await rows("todo", maxIt), width, maxIt)
-    row.addSpacer(8)
-    column(row, "shopping", await rows("shopping", maxIt), width, maxIt)
+    card(row, "events", await rows("events", 20), cw, ch, maxEv)
+    row.addSpacer(GAP)
+    card(row, "todo", await rows("todo", maxIt), cw, ch, maxIt)
+    row.addSpacer(GAP)
+    card(row, "shopping", await rows("shopping", maxIt), cw, ch, maxIt)
   } else {
-    w.setPadding(14, 14, 14, 14)
-    const max = big ? 12 : (fam === "small" ? 5 : 5)
-    column(w, mode, await rows(mode, max), fam === "small" ? 130 : 300, max)
+    w.setPadding(PAD, PAD, PAD, PAD)
+    const max = big ? 12 : 5
+    card(w, mode, await rows(mode, 20), Math.floor(W - 2 * PAD), Math.floor(H - 2 * PAD), max)
   }
 
   Script.setWidget(w)
