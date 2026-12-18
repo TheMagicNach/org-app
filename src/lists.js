@@ -1,0 +1,299 @@
+// lists.js — головний екран: перегляд, додавання, редагування.
+// Зміни передаються з HTML у Scriptable через перехоплення посилань orgapp://
+module.exports.run = async (core) => {
+  let d = await core.load()
+  const qp = args.queryParameters || {}
+  let tab = qp.list || d.settings.tab || "shopping"
+  if (!["shopping", "todo", "note", "events"].includes(tab)) tab = "shopping"
+
+  let evRaw = []
+  async function getEvents() {
+    const s = new Date()
+    s.setHours(0, 0, 0, 0)
+    evRaw = await core.eventsBetween(s, new Date(s.getTime() + 14 * 86400000))
+    return evRaw.map(ev => ({
+      id: ev.identifier,
+      title: ev.title,
+      start: ev.startDate.getTime(),
+      allDay: ev.isAllDay,
+      color: "#" + ev.calendar.color.hex
+    }))
+  }
+
+  const init = JSON.stringify({ data: d, events: await getEvents(), tab: tab }).replace(/</g, "\\u003c")
+  const html = HTML.replace("__INIT__", () => init)
+
+  const wv = new WebView()
+
+  async function push(o) {
+    try { await wv.evaluateJavaScript("onUpdate(" + JSON.stringify(o) + ")") } catch (e) {}
+  }
+
+  async function runAI(text) {
+    try {
+      const lines = await core.process(text)
+      d = await core.load()
+      await push({ data: d, events: await getEvents(), toast: lines.join("\n") || "Нічого не знайшов у тексті" })
+    } catch (e) {
+      await push({ toast: "Помилка: " + ((e && e.message) || e), error: true })
+    }
+  }
+
+  async function delEvent(id) {
+    try {
+      const ev = evRaw.find(x => x.identifier === id)
+      if (ev) await ev.remove()
+      await push({ events: await getEvents(), toast: "Подію видалено" })
+    } catch (e) {
+      await push({ toast: "Помилка: " + e.message, error: true })
+    }
+  }
+
+  function handle(url) {
+    let msg
+    try { msg = JSON.parse(decodeURIComponent(url.slice(url.indexOf("?") + 1))) } catch (e) { return }
+    if (msg.type === "save") {
+      d = msg.data
+      core.save(d)
+    } else if (msg.type === "ai") {
+      runAI(msg.text)
+    } else if (msg.type === "delEvent") {
+      delEvent(msg.id)
+    } else if (msg.type === "openCal") {
+      Safari.open("calshow:" + Math.floor(msg.start / 1000 - 978307200))
+    }
+  }
+
+  wv.shouldAllowRequest = req => {
+    if (req.url && req.url.startsWith("orgapp://")) {
+      handle(req.url)
+      return false
+    }
+    return true
+  }
+
+  await wv.loadHTML(html)
+  await wv.present(true)
+}
+
+const HTML = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<style>
+:root{--bg:#f2f2f7;--card:#fff;--text:#111;--sub:#8e8e93;--accent:#5b5bf6;--line:rgba(0,0,0,.08);--bar:rgba(242,242,247,.85)}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--text:#f2f2f7;--sub:#8e8e93;--line:rgba(255,255,255,.1);--bar:rgba(0,0,0,.8)}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--text);font:17px -apple-system,system-ui,sans-serif}
+header{padding:calc(env(safe-area-inset-top) + 16px) 20px 4px}
+h1{font-size:34px;font-weight:800;margin:0;letter-spacing:-.5px}
+.sub{color:var(--sub);font-size:15px;margin-top:2px;min-height:18px}
+.tabs{display:flex;gap:8px;padding:12px 16px;position:sticky;top:0;background:var(--bg);z-index:5}
+.tab{flex:1;position:relative;border:0;border-radius:16px;padding:10px 2px 8px;background:var(--card);color:var(--text);font-size:12px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:3px;transition:.15s}
+.tab .e{font-size:22px}
+.tab.on{background:var(--accent);color:#fff;transform:scale(1.03)}
+.badge{position:absolute;top:4px;right:6px;background:#ff3b30;color:#fff;border-radius:10px;font-size:11px;min-width:18px;height:18px;line-height:18px;padding:0 5px}
+.tab.on .badge{background:#fff;color:var(--accent)}
+main{padding:4px 16px calc(env(safe-area-inset-bottom) + 100px)}
+.item{display:flex;align-items:center;gap:12px;background:var(--card);border-radius:16px;padding:14px;margin-bottom:8px;animation:in .2s ease}
+@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.chk{width:26px;height:26px;border-radius:50%;border:2px solid var(--sub);background:none;flex:none;padding:0;color:#fff;font-size:15px;font-weight:700}
+.item.done .chk{background:var(--accent);border-color:var(--accent)}
+.item.done .chk::after{content:"✓"}
+.item.done .txt{color:var(--sub);text-decoration:line-through}
+.txt{flex:1;word-break:break-word;line-height:1.3}
+.txt small{display:block;color:var(--sub);font-size:13px;margin-top:2px}
+.more{border:0;background:none;color:var(--sub);font-size:22px;padding:0 2px;flex:none}
+.time{min-width:70px;font-size:14px;font-weight:600;border-left:3px solid var(--accent);padding-left:8px;flex:none}
+.day{color:var(--sub);font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;margin:18px 4px 8px}
+.day:first-child{margin-top:4px}
+.empty{text-align:center;color:var(--sub);padding:70px 20px;font-size:17px}
+.empty small{display:block;font-size:14px;margin-top:6px}
+.clear{display:block;margin:14px auto;border:0;background:none;color:#ff3b30;font-size:15px}
+input.edit{width:100%;border:0;background:none;font:inherit;color:inherit;outline:none;padding:0}
+.bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;padding:10px 12px calc(env(safe-area-inset-bottom) + 10px);background:var(--bar);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);border-top:1px solid var(--line);z-index:10}
+.bar input{flex:1;min-width:0;border:0;border-radius:22px;padding:12px 16px;font-size:17px;background:var(--card);color:var(--text);outline:none}
+.bar button{width:46px;height:46px;border-radius:50%;border:0;font-size:20px;background:var(--card);color:var(--text);flex:none}
+.bar .ai{background:var(--accent);color:#fff}
+.bar .ai.busy{animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.4}}
+.sheetbg{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:flex-end;z-index:20;opacity:0;pointer-events:none;transition:.2s}
+.sheetbg.show{opacity:1;pointer-events:auto}
+.sheet{background:var(--card);width:100%;border-radius:22px 22px 0 0;padding:8px 14px calc(env(safe-area-inset-bottom) + 12px);transform:translateY(100%);transition:.25s}
+.sheetbg.show .sheet{transform:none}
+.sheet h3{margin:10px 6px 6px;font-size:15px;color:var(--sub);font-weight:600}
+.sheet button{display:block;width:100%;text-align:left;border:0;background:none;color:var(--text);font-size:17px;padding:15px 6px;border-bottom:1px solid var(--line)}
+.sheet .red{color:#ff3b30}
+.sheet .cancel{text-align:center;font-weight:600;border:0;margin-top:4px}
+.toast{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 80px);background:rgba(40,40,40,.95);color:#fff;border-radius:14px;padding:12px 14px;white-space:pre-line;font-size:15px;opacity:0;transform:translateY(10px);transition:.3s;pointer-events:none;z-index:30}
+.toast.show{opacity:1;transform:none}
+.toast.err{background:#c62828}
+</style></head><body>
+<header><h1 id="title"></h1><div class="sub" id="sub"></div></header>
+<div class="tabs" id="tabs"></div>
+<main id="main"></main>
+<div class="bar">
+  <input id="inp" autocomplete="off" enterkeyhint="send">
+  <button id="plus">＋</button>
+  <button id="ai" class="ai">✨</button>
+</div>
+<div class="sheetbg" id="sheetbg"><div class="sheet" id="sheet"></div></div>
+<div class="toast" id="toast"></div>
+<script>
+var INIT = __INIT__;
+var NAMES = {shopping:'Покупки', todo:'Справи', note:'Нотатки', events:'Події'};
+var ICONS = {shopping:'🛒', todo:'✅', note:'📝', events:'📅'};
+var data = INIT.data, events = INIT.events, tab = INIT.tab;
+function $(s){ return document.querySelector(s) }
+
+// Відправка в Scriptable: по одному повідомленню з паузою. Однакові збереження зливаються.
+var outQ = [], sending = false;
+function send(o){
+  var s = JSON.stringify(o);
+  if (o.type === 'save') outQ = outQ.filter(function(x){ return x.indexOf('{"type":"save"') !== 0 });
+  outQ.push(s); pump();
+}
+function pump(){
+  if (sending || !outQ.length) return;
+  sending = true;
+  location.href = 'orgapp://msg?' + encodeURIComponent(outQ.shift());
+  setTimeout(function(){ sending = false; pump() }, 80);
+}
+function save(){ data.settings = data.settings || {}; data.settings.tab = tab; send({type:'save', data:data}) }
+
+function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c] }) }
+function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,6) }
+function hm(d){ return d.toLocaleTimeString('uk-UA', {hour:'2-digit', minute:'2-digit'}) }
+function dayLabel(d){
+  var t = new Date(); t.setHours(0,0,0,0);
+  var x = new Date(d); x.setHours(0,0,0,0);
+  var diff = Math.round((x - t) / 86400000);
+  if (diff === 0) return 'Сьогодні';
+  if (diff === 1) return 'Завтра';
+  return d.toLocaleDateString('uk-UA', {weekday:'long', day:'numeric', month:'long'});
+}
+var toastTimer;
+function toast(msg, err){
+  var t = $('#toast'); t.textContent = msg; t.className = 'toast show' + (err ? ' err' : '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(function(){ t.className = 'toast' + (err ? ' err' : '') }, 3500);
+}
+function busy(b){ var a = $('#ai'); a.classList.toggle('busy', b); a.disabled = b }
+
+function render(){
+  var h = '';
+  Object.keys(NAMES).forEach(function(k){
+    var n = k === 'events' ? events.length : data[k].filter(function(i){ return !i.done }).length;
+    h += '<button class="tab' + (k === tab ? ' on' : '') + '" data-k="' + k + '"><span class="e">' + ICONS[k] + '</span>' + NAMES[k] + (n ? '<span class="badge">' + n + '</span>' : '') + '</button>';
+  });
+  $('#tabs').innerHTML = h;
+  $('#title').textContent = NAMES[tab];
+  h = '';
+  if (tab === 'events'){
+    $('#sub').textContent = 'Найближчі 2 тижні · тапни, щоб відкрити календар';
+    if (!events.length) h = '<div class="empty">Подій немає<small>Напиши внизу, наприклад «завтра о 10 стоматолог», і натисни ✨</small></div>';
+    var last = '';
+    events.forEach(function(e, i){
+      var dt = new Date(e.start), day = dayLabel(dt);
+      if (day !== last){ h += '<div class="day">' + day + '</div>'; last = day }
+      h += '<div class="item" data-ev="' + i + '"><div class="time" style="border-color:' + e.color + '">' + (e.allDay ? 'весь день' : hm(dt)) + '</div><div class="txt">' + esc(e.title) + '</div><button class="more" data-evmore="' + i + '">⋯</button></div>';
+    });
+  } else {
+    var list = data[tab];
+    var open = list.filter(function(i){ return !i.done }), done = list.filter(function(i){ return i.done });
+    $('#sub').textContent = list.length ? (open.length ? 'Залишилось: ' + open.length : 'Все зроблено 🎉') : '';
+    if (!list.length) h = '<div class="empty">Тут поки порожньо<small>Напиши внизу і натисни ＋ або ✨</small></div>';
+    open.concat(done).forEach(function(it){
+      h += '<div class="item' + (it.done ? ' done' : '') + '" data-id="' + it.id + '"><button class="chk" data-act="chk"></button><div class="txt" data-act="edit">' + esc(it.text) + (it.due ? '<small>до ' + esc(it.due) + '</small>' : '') + '</div><button class="more" data-act="more">⋯</button></div>';
+    });
+    if (done.length) h += '<button class="clear" id="clear">Очистити виконані (' + done.length + ')</button>';
+  }
+  $('#main').innerHTML = h;
+  $('#plus').style.display = tab === 'events' ? 'none' : '';
+  $('#inp').placeholder = tab === 'events' ? 'завтра о 10 стоматолог…' : 'Додати в ' + NAMES[tab].toLowerCase() + '…';
+}
+
+function sheet(title, actions){
+  var bg = $('#sheetbg'), s = $('#sheet');
+  s.innerHTML = '<h3>' + esc(title) + '</h3>';
+  function close(){ bg.classList.remove('show') }
+  actions.forEach(function(a){
+    var b = document.createElement('button'); b.textContent = a.label; if (a.cls) b.className = a.cls;
+    b.onclick = function(){ close(); a.fn() }; s.appendChild(b);
+  });
+  var c = document.createElement('button'); c.textContent = 'Скасувати'; c.className = 'cancel'; c.onclick = close; s.appendChild(c);
+  bg.onclick = function(e){ if (e.target === bg) close() };
+  bg.classList.add('show');
+}
+
+function findItem(id){ return data[tab].find(function(i){ return i.id === id }) }
+
+function startEdit(it){
+  var row = document.querySelector('.item[data-id="' + it.id + '"]'); if (!row) return;
+  var txt = row.querySelector('.txt'); if (txt.querySelector('input')) return;
+  txt.innerHTML = '<input class="edit">';
+  var i = txt.firstChild; i.value = it.text; i.focus();
+  i.onblur = function(){ var v = i.value.trim(); if (v) it.text = v; save(); render() };
+  i.onkeydown = function(k){ if (k.key === 'Enter') i.blur() };
+}
+
+function itemSheet(it){
+  var from = tab;
+  var acts = [{label:'✏️  Змінити текст', fn:function(){ startEdit(it) }}];
+  Object.keys(NAMES).forEach(function(k){
+    if (k === from || k === 'events') return;
+    acts.push({label:'➡️  Перенести в ' + ICONS[k] + ' ' + NAMES[k], fn:function(){
+      data[from] = data[from].filter(function(x){ return x.id !== it.id });
+      data[k].push(it);
+      save(); render(); toast('Перенесено в ' + NAMES[k]);
+    }});
+  });
+  acts.push({label:'🗑  Видалити', cls:'red', fn:function(){
+    data[from] = data[from].filter(function(x){ return x.id !== it.id }); save(); render();
+  }});
+  sheet(it.text, acts);
+}
+
+function openCal(ev){ send({type:'openCal', start:ev.start}) }
+
+$('#tabs').onclick = function(e){
+  var b = e.target.closest('.tab'); if (!b) return;
+  tab = b.dataset.k; save(); render(); window.scrollTo(0, 0);
+};
+$('#main').onclick = function(e){
+  if (e.target.id === 'clear'){ data[tab] = data[tab].filter(function(i){ return !i.done }); save(); render(); return }
+  var more = e.target.closest('[data-evmore]');
+  if (more){
+    var ev = events[+more.dataset.evmore];
+    sheet(ev.title, [
+      {label:'📆  Відкрити в календарі', fn:function(){ openCal(ev) }},
+      {label:'🗑  Видалити подію', cls:'red', fn:function(){ send({type:'delEvent', id:ev.id}) }}
+    ]);
+    return;
+  }
+  var evRow = e.target.closest('[data-ev]');
+  if (evRow){ openCal(events[+evRow.dataset.ev]); return }
+  var row = e.target.closest('.item[data-id]'); if (!row) return;
+  var it = findItem(row.dataset.id); if (!it) return;
+  var a = e.target.closest('[data-act]'); a = a ? a.dataset.act : 'edit';
+  if (a === 'chk'){ it.done = !it.done; save(); render() }
+  else if (a === 'more') itemSheet(it);
+  else startEdit(it);
+};
+function addDirect(){
+  var v = $('#inp').value.trim(); if (!v){ $('#inp').focus(); return }
+  data[tab].push({id:uid(), text:v, done:false, created:Date.now()});
+  $('#inp').value = ''; save(); render();
+}
+function addAI(){
+  var v = $('#inp').value.trim(); if (!v){ $('#inp').focus(); return }
+  $('#inp').value = ''; busy(true); send({type:'ai', text:v});
+}
+$('#plus').onclick = addDirect;
+$('#ai').onclick = addAI;
+$('#inp').onkeydown = function(k){ if (k.key === 'Enter'){ k.preventDefault(); if (tab === 'events') addAI(); else addDirect() } };
+function onUpdate(o){
+  if (o.data) data = o.data;
+  if (o.events) events = o.events;
+  busy(false); render();
+  if (o.toast) toast(o.toast, o.error);
+}
+render();
+</script></body></html>`
