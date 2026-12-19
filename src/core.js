@@ -22,6 +22,7 @@ async function load() {
   if (!Array.isArray(d.categories) || !d.categories.length) d.categories = DEFAULT_CATS.slice()
   if (!Array.isArray(d.todoCategories) || !d.todoCategories.length) d.todoCategories = DEFAULT_TODO_CATS.slice()
   if (!Array.isArray(d.routine)) d.routine = []
+  if (!Array.isArray(d.notePages) || !d.notePages.length) d.notePages = [{ id: "main", name: "Загальне", emoji: "📝" }]
   // Історія видаленого: тримаємо 7 днів, максимум 300 записів
   d.history = (Array.isArray(d.history) ? d.history : [])
     .filter(h => h && Date.now() - (h.removedAt || 0) < 7 * 86400000).slice(0, 300)
@@ -277,6 +278,8 @@ async function askGemini(text, evs, d, opts) {
 
   const DAYN = ["нд", "пн", "вт", "ср", "чт", "пт", "сб"]
   const routineLines = d.routine.map(r => r.id + " | " + r.time + " | " + (r.days.length === 7 ? "щодня" : r.days.map(x => DAYN[x]).join(",")) + " | " + r.text).join("\n") || "(порожньо)"
+  const pageLines = d.notePages.map(p => p.id + " | " + p.emoji + " " + p.name).join("\n")
+  const curPage = opts && opts.page && d.notePages.some(p => p.id === opts.page) ? opts.page : "main"
   const viewHint = opts && opts.view === "routine" ? "\nКористувач зараз на екрані «Рутина»: усе, що він пише з часом або днями тижня, — це routine_add, якщо явно не сказано інше.\n" : ""
 
   const prompt = `Ти органайзер. Зараз ${fmt(new Date(), "yyyy-MM-dd'T'HH:mm, EEEE")} (Фінляндія).
@@ -293,11 +296,14 @@ ${catLines}
 Категорії справ (id | назва):
 ${todoCatLines}
 
+Сторінки нотаток (id | назва). Зараз відкрита: ${curPage}
+${pageLines}
+
 Рутина — тижневий розклад (id | час | дні | що):
 ${routineLines}
 ${viewHint}
 Перетвори текст користувача на дії. Можливі дії:
-- {"op":"add","list":"shopping|todo|note","text":"","cat":"","due":"YYYY-MM-DD","remind":"","repeat":"none"} — новий пункт. Для shopping і todo ЗАВЖДИ вкажи cat — id найкращої категорії з відповідного списку вище (якщо нічого не підходить — "other"). Наприклад, "подивитися фільм" → watch, "помити посуд" → clean, щоденна рутина → routine. shopping: що купити, тільки товар з кількістю. todo: справа, яку треба зробити. note: запам'ятати на майбутнє. due тільки якщо названо день.
+- {"op":"add","list":"shopping|todo|note","text":"","cat":"","due":"YYYY-MM-DD","remind":"","repeat":"none"} — новий пункт. Для shopping і todo ЗАВЖДИ вкажи cat — id найкращої категорії з відповідного списку вище (якщо нічого не підходить — "other"). Наприклад, "подивитися фільм" → watch, "помити посуд" → clean, щоденна рутина → routine. shopping: що купити, тільки товар з кількістю. todo: справа, яку треба зробити. note: запам'ятати на майбутнє. Для note вкажи "page" — id сторінки нотаток, що найкраще підходить за змістом (паролі → сторінка про паролі, якщо така є); якщо жодна не підходить — відкрита зараз сторінка. due тільки якщо названо день.
   Нагадування: якщо для справи названо час ("о 18", "завтра о 10 замести квартиру", "нагадай о 20 подзвонити мамі"), це todo з remind "YYYY-MM-DDTHH:mm", а НЕ подія календаря.
   Повторюване нагадування ТІЛЬКИ якщо прямо сказано "нагадуй" ("нагадуй щодня о 21 пити ліки"): todo з remind і repeat "daily" | "weekdays" | "weekly" | "monthly".
   Якщо час не названо, remind порожній.
@@ -437,6 +443,10 @@ async function process(text, opts) {
       if (a.op === "add" && LISTS[a.list] && a.text) {
         const entry = { id: newId(), text: a.text, done: false, created: Date.now() }
         if (a.due) entry.due = a.due
+        if (a.list === "note") {
+          const pg = d.notePages.some(p => p.id === a.page) ? a.page : (opts && d.notePages.some(p => p.id === opts.page) ? opts.page : "main")
+          if (pg !== "main") entry.page = pg
+        }
         if (CATKEY[a.list]) entry.cat = d[CATKEY[a.list]].some(c => c.id === a.cat) ? a.cat : "other"
         if (a.list === "todo" && parseLocal(a.remind) && /T\d{2}:\d{2}/.test(a.remind)) {
           entry.remind = a.remind
@@ -444,7 +454,7 @@ async function process(text, opts) {
         }
         top[a.list] = (top[a.list] || 0)
         d[a.list].splice(top[a.list]++, 0, entry)
-        const ce = entry.cat ? d[CATKEY[a.list]].find(c => c.id === entry.cat) : null
+        const ce = entry.cat ? d[CATKEY[a.list]].find(c => c.id === entry.cat) : entry.page ? d.notePages.find(p => p.id === entry.page) : null
         lines.push((ce ? ce.emoji : LISTS[a.list].split(" ")[0]) + " " + a.text + (entry.remind ? " · " + remindLabel(entry) : ""))
       } else if (a.op === "event_add") {
         lines.push(await addEvent(a))

@@ -29,9 +29,9 @@ module.exports.run = async (core) => {
     try { await wv.evaluateJavaScript("onUpdate(" + JSON.stringify(o) + ")") } catch (e) {}
   }
 
-  async function runAI(text, view) {
+  async function runAI(text, view, page) {
     try {
-      const lines = await core.process(text, { view })
+      const lines = await core.process(text, { view, page })
       d = await core.load()
       await push({ data: d, events: await getEvents(), toast: lines.join("\n") || "Нічого не знайшов у тексті" })
     } catch (e) {
@@ -57,7 +57,7 @@ module.exports.run = async (core) => {
       d = msg.data
       core.save(d)
     } else if (msg.type === "ai") {
-      runAI(msg.text, msg.view)
+      runAI(msg.text, msg.view, msg.page)
     } else if (msg.type === "delEvent") {
       delEvent(msg.id)
     } else if (msg.type === "openCal") {
@@ -148,6 +148,15 @@ input.edit{width:100%;border:0;background:none;font:inherit;color:inherit;outlin
 .daychk span.on{background:var(--accent);color:#fff}
 .quick{display:flex;gap:6px;margin:8px 0 0}
 .quick span{flex:1;text-align:center;padding:8px 0;border-radius:10px;background:var(--bg);color:var(--sub);font-size:13px}
+.pagebar{display:flex;align-items:center;gap:8px;margin:0 0 10px}
+.pagebar button{border:0;background:var(--card);color:var(--text);border-radius:14px;padding:8px 12px;font-size:14px;font-weight:600}
+.pagebar small{color:var(--sub);font-size:12px}
+.pages .pg{display:flex;align-items:center;gap:12px;padding:12px 6px;border-bottom:1px solid var(--line)}
+.pages .pg.on .pn{color:var(--accent);font-weight:700}
+.pages .pg .pe{font-size:22px;width:30px;text-align:center}
+.pages .pg .pn{flex:1;font-size:17px}
+.pages .pg .pc{color:var(--sub);font-size:14px}
+.pages .pg .pm{border:0!important;background:none!important;width:auto!important;padding:4px 8px!important;color:var(--sub)!important;font-size:20px!important}
 #app.kb ~ .toast{bottom:auto;top:calc(env(safe-area-inset-top) + 76px)}
 @keyframes pulse{50%{opacity:.4}}
 .sheetbg{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:flex-end;z-index:20;opacity:0;pointer-events:none;transition:.2s}
@@ -158,7 +167,7 @@ input.edit{width:100%;border:0;background:none;font:inherit;color:inherit;outlin
 .sheet button{display:block;width:100%;text-align:left;border:0;background:none;color:var(--text);font-size:17px;padding:15px 6px;border-bottom:1px solid var(--line)}
 .sheet .red{color:#ff3b30}
 .sheet .cancel{text-align:center;font-weight:600;border:0;margin-top:4px}
-.toast{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 80px);background:rgba(40,40,40,.95);color:#fff;border-radius:14px;padding:12px 14px;white-space:pre-line;font-size:15px;opacity:0;transform:translateY(10px);transition:.3s;pointer-events:none;z-index:30}
+.toast{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 80px);background:rgba(40,40,40,.95);color:#fff;border-radius:14px;padding:12px 14px;white-space:pre-line;font-size:15px;opacity:0;transform:translateY(10px);transition:.3s;pointer-events:none;z-index:19}
 .toast.show{opacity:1;transform:none}
 .toast.err{background:#c62828}
 .rem{color:var(--accent)!important}
@@ -333,6 +342,58 @@ function sortByCat(){
     return x - y || a[1] - b[1];
   }).map(function(p){ return p[0] });
   data[tab] = open.concat(done);
+}
+
+// ---------- Сторінки нотаток ----------
+function plural(n, a, b, c){ var m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c }
+function pages(){ if (!data.notePages || !data.notePages.length) data.notePages = [{id:'main', name:'Загальне', emoji:'📝'}]; return data.notePages }
+function curPage(){ var id = (data.settings && data.settings.notePage) || 'main'; return pages().find(function(p){ return p.id === id }) || pages()[0] }
+function pageOf(it){ return it.page || 'main' }
+function pageItems(pid){ return data.note.filter(function(n){ return pageOf(n) === pid }) }
+function setPage(pid){ data.settings = data.settings || {}; data.settings.notePage = pid; save(); render(); $('#main').scrollTop = 0 }
+function pagesSheet(){
+  var bg = $('#sheetbg'), s = $('#sheet'), cur = curPage();
+  var h = '<h3>📄 Сторінки нотаток</h3><div class="pages hlist">';
+  pages().forEach(function(p){
+    h += '<div class="pg' + (p.id === cur.id ? ' on' : '') + '" data-pg="' + p.id + '"><span class="pe">' + p.emoji + '</span><span class="pn">' + esc(p.name) + '</span><span class="pc">' + pageItems(p.id).length + '</span><button class="pm" data-pgm="' + p.id + '">⋯</button></div>';
+  });
+  h += '</div><button id="pgnew">➕ Нова сторінка</button><button class="cancel" id="pgclose">Закрити</button>';
+  s.innerHTML = h;
+  function close(){ bg.classList.remove('show') }
+  $('#pgclose').onclick = close;
+  bg.onclick = function(e){ if (e.target === bg) close() };
+  $('#pgnew').onclick = function(){ pageDialog(null) };
+  s.querySelectorAll('[data-pg]').forEach(function(row){
+    row.onclick = function(e){
+      if (e.target.closest('[data-pgm]')){ pageDialog(pages().find(function(p){ return p.id === row.dataset.pg })); return }
+      close(); if (tab !== 'note'){ tab = 'note' } setPage(row.dataset.pg);
+    };
+  });
+  bg.classList.add('show');
+}
+function pageDialog(p){
+  var isNew = !p, bg = $('#sheetbg'), s = $('#sheet');
+  p = p || {emoji:'📄', name:''};
+  s.innerHTML = '<div class="dlg"><h3>' + (isNew ? '➕ Нова сторінка' : '✏️ Сторінка') + '</h3>' +
+    '<label>Смайлик</label><input id="pge" value="' + esc(p.emoji) + '" maxlength="4">' +
+    '<label>Назва</label><input id="pgn" value="' + esc(p.name) + '" placeholder="Наприклад: Привітання">' +
+    '<div class="row">' + (!isNew && p.id !== 'main' ? '<button class="off" id="pgdel">Видалити</button>' : '') + '<button class="ok" id="pgok">' + (isNew ? 'Створити' : 'Зберегти') + '</button></div>' +
+    '<button class="cancel" id="pgback" style="display:block;width:100%;border:0;background:none;color:var(--text);font-size:17px;padding:15px 6px;font-weight:600">Назад</button></div>';
+  $('#pgback').onclick = pagesSheet;
+  $('#pgok').onclick = function(){
+    var n = $('#pgn').value.trim(); if (!n){ $('#pgn').focus(); return }
+    p.name = n; p.emoji = $('#pge').value.trim() || '📄';
+    if (isNew){ p.id = 'p' + uid(); pages().push(p); bg.classList.remove('show'); tab = 'note'; setPage(p.id); toast(p.emoji + ' ' + p.name + ' створено'); return }
+    save(); render(); pagesSheet();
+  };
+  if ($('#pgdel')) $('#pgdel').onclick = function(){
+    var cnt = pageItems(p.id).length;
+    data.note.forEach(function(n){ if (pageOf(n) === p.id) n.page = 'main' });
+    data.notePages = pages().filter(function(x){ return x.id !== p.id });
+    if (curPage().id === p.id) data.settings.notePage = 'main';
+    save(); render(); pagesSheet(); toast('Сторінку видалено' + (cnt ? ' · ' + cnt + ' нотаток перенесено в «Загальне»' : ''));
+  };
+  setTimeout(function(){ if (isNew) $('#pgn').focus() }, 300);
 }
 
 function rowHtml(it){
@@ -510,10 +571,15 @@ function render(){
       h += '<div class="item" data-ev="' + i + '"><div class="time" style="border-color:' + e.color + '">' + (e.allDay ? 'весь день' : hm(dt)) + '</div><div class="txt">' + esc(e.title) + '</div><button class="more" data-evmore="' + i + '">⋯</button></div>';
     });
   } else {
-    var list = data[tab];
+    var list = tab === 'note' ? pageItems(curPage().id) : data[tab];
     var open = list.filter(function(i){ return !i.done }), done = list.filter(function(i){ return i.done });
-    $('#sub').textContent = list.length ? (open.length ? 'Залишилось: ' + open.length : 'Все зроблено 🎉') : '';
-    if (!list.length) h = '<div class="empty">Тут поки порожньо<small>Напиши внизу і натисни ＋ або ✨</small></div>';
+    if (tab === 'note'){
+      var cp = curPage();
+      $('#title').textContent = cp.id === 'main' && pages().length === 1 ? 'Нотатки' : cp.emoji + ' ' + cp.name;
+      h += '<div class="pagebar"><button id="pgopen">📄 ' + esc(cp.name) + ' ▾</button><small>' + (pages().length > 1 ? pages().length + ' сторінок · ' : '') + 'або двічі тапни 📝</small></div>';
+    }
+    $('#sub').textContent = tab === 'note' ? (list.length ? list.length + ' ' + plural(list.length, 'нотатка', 'нотатки', 'нотаток') : '') : list.length ? (open.length ? 'Залишилось: ' + open.length : 'Все зроблено 🎉') : '';
+    if (!list.length) h += '<div class="empty">Тут поки порожньо<small>Напиши внизу і натисни ＋ або ✨</small></div>';
     if (hasCats() && open.length > 1) h += '<div class="tools"><button id="sortcat">↕︎ Сортувати за категоріями</button></div>';
     if (hasCats()){
       open.forEach(function(it){ h += rowHtml(it) });
@@ -560,6 +626,10 @@ function itemSheet(it){
   var from = tab;
   var acts = [{label:'✏️  Змінити текст', fn:function(){ startEdit(it) }}];
   if (hasCats(from)) acts.push({label:'🏷  Категорія', fn:function(){ setTimeout(function(){ catSheet(it) }, 260) }});
+  if (from === 'note' && pages().length > 1) pages().forEach(function(pg){
+    if (pg.id === pageOf(it)) return;
+    acts.push({label:'📄  На сторінку ' + pg.emoji + ' ' + pg.name, fn:function(){ if (pg.id === 'main') delete it.page; else it.page = pg.id; save(); render(); toast('Перенесено на «' + pg.name + '»') }});
+  });
   acts.push({label:'⬆️  Підняти нагору', fn:function(){ data[from] = data[from].filter(function(x){ return x.id !== it.id }); data[from].unshift(it); save(); render() }});
   if (from === 'todo') acts.push({label:'⏰  ' + (it.remind ? 'Змінити нагадування' : 'Нагадати…'), fn:function(){ setTimeout(function(){ remindDialog(it) }, 260) }});
   Object.keys(NAMES).forEach(function(k){
@@ -704,7 +774,8 @@ function finishDrag(){
   justSwiped = true; setTimeout(function(){ justSwiped = false }, 350);
   var ids = [].slice.call(document.querySelectorAll('#main .sw:not([data-done])')).map(function(x){ return x.dataset.sw });
   var map = {}; data[tab].forEach(function(i){ map[i.id] = i });
-  data[tab] = ids.map(function(id){ return map[id] }).filter(Boolean).concat(data[tab].filter(function(i){ return i.done }));
+  var shown = {}; ids.forEach(function(id){ shown[id] = 1 });
+  data[tab] = ids.map(function(id){ return map[id] }).filter(Boolean).concat(data[tab].filter(function(i){ return i.done || !shown[i.id] }));
   save(); render();
 }
 $('#main').addEventListener('touchend', function(){
@@ -745,8 +816,18 @@ $('#tabs').onclick = function(e){
   var dy = e.target.closest('[data-day]');
   if (dy){ rDay = +dy.dataset.day; render(); return }
   var b = e.target.closest('.tab'); if (!b) return;
+  var now = Date.now();
+  if (b.dataset.k === 'note' && lastNoteTap && now - lastNoteTap < 380){ lastNoteTap = 0; pagesSheet(); return }
+  lastNoteTap = b.dataset.k === 'note' ? now : 0;
+  if (noteHeld){ noteHeld = false; return }
   tab = b.dataset.k; save(); render(); $('#main').scrollTop = 0;
 };
+var lastNoteTap = 0, noteHeld = false, noteHoldT = null;
+$('#tabs').addEventListener('touchstart', function(e){
+  var b = e.target.closest('.tab[data-k="note"]'); if (!b) return;
+  noteHoldT = setTimeout(function(){ noteHeld = true; lastNoteTap = 0; pagesSheet() }, 500);
+}, {passive:true});
+['touchend','touchmove','touchcancel'].forEach(function(ev){ $('#tabs').addEventListener(ev, function(){ clearTimeout(noteHoldT) }, {passive:true}) });
 $('#main').onclick = function(e){
   if (justSwiped) return;
   if (view === 'routine'){
@@ -754,6 +835,7 @@ $('#main').onclick = function(e){
     var ro = routine().find(function(x){ return x.id === rr.dataset.rid }); if (ro) routineDialog(ro);
     return;
   }
+  if (e.target.closest('#pgopen')){ pagesSheet(); return }
   if (e.target.closest('#donetoggle')){ showDone = !showDone; e.target.closest('.donebox').classList.toggle('open', showDone); return }
   if (e.target.id === 'sortcat'){ sortByCat(); save(); render(); toast('Відсортовано за категоріями'); return }
   if (e.target.id === 'clear'){ data[tab].filter(function(i){ return i.done }).forEach(function(i){ removeItem(tab, i) }); save(); render(); toast('Перенесено в 🕘 Історію'); return }
@@ -779,13 +861,15 @@ $('#main').onclick = function(e){
 function addDirect(){
   if (view === 'routine'){ var t0 = $('#inp').value.trim(); $('#inp').value = ''; $('#inp').blur(); routineDialog(null); if (t0) setTimeout(function(){ $('#rtx').value = t0 }, 20); return }
   var v = $('#inp').value.trim(); if (!v){ $('#inp').focus(); return }
-  data[tab].unshift({id:uid(), text:v, done:false, created:Date.now()});
+  var ni = {id:uid(), text:v, done:false, created:Date.now()};
+  if (tab === 'note' && curPage().id !== 'main') ni.page = curPage().id;
+  data[tab].unshift(ni);
   $('#inp').value = ''; save(); render(); $('#main').scrollTop = 0; $('#inp').focus();
 }
 function addAI(){
   var v = $('#inp').value.trim(); if (!v){ $('#inp').focus(); return }
   if (aiLimit && aiLimit.until > Date.now()){ showLimit(aiLimit, v); return }
-  $('#inp').value = ''; busy(true); send({type:'ai', text:v, view:view});
+  $('#inp').value = ''; busy(true); send({type:'ai', text:v, view:view, page: tab === 'note' ? curPage().id : null});
 }
 $('#plus').onclick = addDirect;
 $('#ai').onclick = addAI;
