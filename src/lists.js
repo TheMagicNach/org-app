@@ -124,7 +124,7 @@ input.edit{width:100%;border:0;background:none;font:inherit;color:inherit;outlin
 #menu{position:absolute;left:16px;top:calc(env(safe-area-inset-top) + 20px);border:0;background:var(--card);color:var(--text);border-radius:18px;width:40px;height:36px;font-size:18px;display:none}
 .drawerbg{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:40;opacity:0;pointer-events:none;transition:.25s}
 .drawerbg.show{opacity:1;pointer-events:auto}
-.drawer{position:fixed;top:0;bottom:0;right:0;width:78%;max-width:340px;background:var(--bg);z-index:41;transform:translateX(100%);transition:transform .28s cubic-bezier(.2,.8,.2,1);padding:calc(env(safe-area-inset-top) + 24px) 16px 20px;box-shadow:-10px 0 30px rgba(0,0,0,.25);display:flex;flex-direction:column;gap:8px}
+.drawer{position:fixed;top:0;bottom:0;left:0;width:78%;max-width:340px;background:var(--bg);z-index:41;transform:translateX(-100%);transition:transform .28s cubic-bezier(.2,.8,.2,1);padding:calc(env(safe-area-inset-top) + 24px) 16px 20px;box-shadow:10px 0 30px rgba(0,0,0,.25);display:flex;flex-direction:column;gap:8px}
 .drawer.show{transform:none}
 .drawer h2{margin:0 6px 10px;font-size:28px}
 .drawer .di{display:flex;align-items:center;gap:12px;border:0;background:var(--card);color:var(--text);border-radius:16px;padding:15px 14px;font-size:17px;text-align:left}
@@ -132,7 +132,7 @@ input.edit{width:100%;border:0;background:none;font:inherit;color:inherit;outlin
 .drawer .di .e{font-size:22px;width:28px;text-align:center}
 .drawer .di small{display:block;font-size:12px;opacity:.7;margin-top:2px}
 .drawer .hint{margin-top:auto;color:var(--sub);font-size:13px;text-align:center}
-.edge{position:fixed;top:0;bottom:0;right:0;width:18px;z-index:30}
+.edge{position:fixed;top:0;bottom:0;left:0;width:18px;z-index:30}
 .days{display:flex;gap:6px;padding:12px 16px}
 .days button{flex:1;border:0;background:var(--card);color:var(--text);border-radius:12px;padding:9px 0;font-size:14px;font-weight:600;position:relative}
 .days button.on{background:var(--accent);color:#fff}
@@ -483,7 +483,7 @@ function openDrawer(){
     '<button class="di' + (view === 'routine' ? ' on' : '') + '" data-v="routine"><span class="e">🔁</span><span>Рутина<small>Розклад дня і тижня · сьогодні ' + nR + '</small></span></button>' +
     '<button class="di" data-a="hist"><span class="e">🕘</span><span>Історія<small>Видалене за 7 днів</small></span></button>' +
     '<button class="di" data-a="ai"><span class="e">✨</span><span>AI-ліміт<small>Залишилось ' + usage().left + ' з ' + usage().limit + ' сьогодні</small></span></button>' +
-    '<div class="hint">Свайп від правого краю — відкрити меню</div>';
+    '<div class="hint">Свайп від лівого краю — відкрити меню</div>';
   $('#drawer').classList.add('show'); $('#drawerbg').classList.add('show');
 }
 function closeDrawer(){ $('#drawer').classList.remove('show'); $('#drawerbg').classList.remove('show') }
@@ -629,18 +629,18 @@ $('#drawer').onclick = function(e){
   else if (b.dataset.a === 'hist'){ closeDrawer(); setTimeout(historySheet, 250) }
   else if (b.dataset.a === 'ai'){ closeDrawer(); setTimeout(function(){ aiInfo(false) }, 250) }
 };
-// свайп від правого краю відкриває меню, свайп вправо по меню — закриває
+// свайп від лівого краю відкриває меню, свайп вліво по меню — закриває
 (function(){
   var ex = 0, ey = 0, on = false;
   $('#edge').addEventListener('touchstart', function(e){ ex = e.touches[0].clientX; ey = e.touches[0].clientY; on = true }, {passive:true});
   $('#edge').addEventListener('touchmove', function(e){
     if (!on) return; e.preventDefault();
-    if (ex - e.touches[0].clientX > 30 && Math.abs(e.touches[0].clientY - ey) < 60){ on = false; openDrawer() }
+    if (e.touches[0].clientX - ex > 30 && Math.abs(e.touches[0].clientY - ey) < 60){ on = false; openDrawer() }
   }, {passive:false});
   $('#edge').addEventListener('touchend', function(){ on = false });
   var dx0 = 0;
   $('#drawer').addEventListener('touchstart', function(e){ dx0 = e.touches[0].clientX }, {passive:true});
-  $('#drawer').addEventListener('touchend', function(e){ if (e.changedTouches[0].clientX - dx0 > 60) closeDrawer() });
+  $('#drawer').addEventListener('touchend', function(e){ if (dx0 - e.changedTouches[0].clientX > 60) closeDrawer() });
 })();
 $('#aipill').onclick = function(){ aiInfo(false) };
 
