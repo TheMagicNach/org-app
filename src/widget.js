@@ -38,7 +38,7 @@ module.exports.run = async (core) => {
       const t = i.remind && /T\d/.test(i.remind) ? core.parseLocal(i.remind) : null
       const cl = key === "shopping" ? d.categories : key === "todo" ? d.todoCategories : null
       const c = cl && i.cat ? cl.find(x => x.id === i.cat) : null
-      return { title: (t ? core.fmt(t, "HH:mm") + " " : "") + i.text, icon: c ? c.emoji : null }
+      return { title: (t ? core.fmt(t, "HH:mm") + " " : "") + i.text, color: c ? c.color : null }
     })
   }
 
@@ -107,17 +107,26 @@ module.exports.run = async (core) => {
     c.size = new Size(width, height)
     c.setPadding(8, 9, 8, 9)
     c.cornerRadius = 14
-    c.backgroundColor = new Color(HEX[key], 0.13)
+    c.backgroundColor = new Color(HEX[key], 0.16)
     c.borderWidth = 1
-    c.borderColor = new Color(HEX[key], 0.35)
+    c.borderColor = new Color(HEX[key], 0.5)
 
+    // Системні іконки айфона замість емодзі: у сірому (тонованому) режимі вони лишаються чіткими
     const head = c.addStack()
     head.centerAlignContent()
-    const ic = head.addText(TITLES[key].split(" ")[0])
-    ic.font = Font.systemFont(13)
+    const SYM = { shopping: "cart.fill", todo: "checkmark.circle.fill", events: "calendar", note: "note.text" }
+    try {
+      const sym = SFSymbol.named(SYM[key])
+      sym.applySemiboldWeight()
+      const im = head.addImage(sym.image)
+      im.imageSize = new Size(13, 13)
+      im.tintColor = ACCENTS[key] || accent
+    } catch (e) {
+      head.addText(TITLES[key].split(" ")[0]).font = Font.systemFont(12)
+    }
     head.addSpacer(4)
     const name = head.addText(TITLES[key].split(" ").slice(1).join(" "))
-    name.font = Font.boldSystemFont(12)
+    name.font = Font.heavySystemFont ? Font.heavySystemFont(12) : Font.boldSystemFont(12)
     name.textColor = ACCENTS[key] || accent
     name.lineLimit = 1
     name.minimumScaleFactor = 0.8
@@ -136,9 +145,9 @@ module.exports.run = async (core) => {
 
     if (!list.length) {
       c.addSpacer()
-      const e = c.addText(key === "events" ? "Вільно 🙌" : key === "shopping" ? "Нічого купувати" : "Все зроблено ✓")
-      e.font = Font.mediumSystemFont(11)
-      e.textColor = dim
+      const e = c.addText(key === "events" ? "Вільно" : key === "shopping" ? "Нічого купувати" : "Все зроблено ✓")
+      e.font = Font.semiboldSystemFont(12)
+      e.textColor = ACCENTS[key] || accent
       e.centerAlignText()
       c.addSpacer()
       return
@@ -147,23 +156,23 @@ module.exports.run = async (core) => {
     shown.forEach((r, i) => {
       if (r.when !== undefined) {
         const t1 = c.addText(r.when)
-        t1.font = Font.semiboldSystemFont(10)
-        t1.textColor = r.today ? ACCENTS.events : dim
+        t1.font = Font.boldSystemFont(11)
+        t1.textColor = ACCENTS.events
         t1.lineLimit = 1
         const t2 = c.addText(r.title)
-        t2.font = Font.mediumSystemFont(12)
+        t2.font = Font.semiboldSystemFont(13)
         t2.textColor = fg
         t2.lineLimit = 1
         if (i < shown.length - 1) c.addSpacer(4)
       } else {
         const row = c.addStack()
         row.centerAlignContent()
-        const dot = row.addText(r.icon || (key === "note" ? "—" : "○"))
-        dot.font = Font.systemFont(r.icon ? 11 : 10)
-        dot.textColor = ACCENTS[key] || accent
-        row.addSpacer(4)
+        const dot = row.addText(key === "note" ? "—" : "●")
+        dot.font = Font.boldSystemFont(9)
+        dot.textColor = r.color ? new Color(r.color) : (ACCENTS[key] || accent)
+        row.addSpacer(5)
         const t = row.addText(r.title)
-        t.font = Font.mediumSystemFont(12)
+        t.font = Font.semiboldSystemFont(13)
         t.textColor = fg
         t.lineLimit = 1
         if (i < shown.length - 1) c.addSpacer(3)
@@ -173,8 +182,8 @@ module.exports.run = async (core) => {
     c.addSpacer()
     if (more > 0) {
       const m = c.addText("+ ще " + more)
-      m.font = Font.semiboldSystemFont(10)
-      m.textColor = dim
+      m.font = Font.boldSystemFont(11)
+      m.textColor = ACCENTS[key] || accent
     }
   }
 
@@ -182,15 +191,19 @@ module.exports.run = async (core) => {
     w.setPadding(PAD, PAD, PAD, PAD)
     const row = w.addStack()
     row.layoutHorizontally()
-    const cw = Math.floor((W - 2 * PAD - 2 * GAP) / 3)
+    // Порядок як у застосунку: Покупки → Справи → Події. Немає подій — картки подій немає.
+    const evRows = await rows("events", 20)
+    const keys = evRows.length ? ["shopping", "todo", "events"] : ["shopping", "todo"]
+    const n = keys.length
+    const cw = Math.floor((W - 2 * PAD - (n - 1) * GAP) / n)
     const ch = Math.floor(H - 2 * PAD)
     const maxEv = big ? 7 : 3
     const maxIt = big ? 12 : 5
-    card(row, "events", await rows("events", 20), cw, ch, maxEv)
-    row.addSpacer(GAP)
-    card(row, "todo", await rows("todo", maxIt), cw, ch, maxIt)
-    row.addSpacer(GAP)
-    card(row, "shopping", await rows("shopping", maxIt), cw, ch, maxIt)
+    for (let i = 0; i < n; i++) {
+      const k = keys[i]
+      if (i) row.addSpacer(GAP)
+      card(row, k, k === "events" ? evRows : await rows(k, maxIt), cw, ch, k === "events" ? maxEv : maxIt)
+    }
   } else {
     w.setPadding(PAD, PAD, PAD, PAD)
     const max = big ? 12 : 5
