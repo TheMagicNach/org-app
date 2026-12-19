@@ -193,8 +193,52 @@ async function upcoming() {
   return eventsBetween(s, new Date(s.getTime() + 45 * 86400000))
 }
 
+// ---------- Ліміт AI ----------
+// Денний ліміт Gemini скидається опівночі за тихоокеанським часом (у Фінляндії це 10:00 взимку, 10:00 влітку).
+function nextPacificMidnight() {
+  const now = new Date()
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Los_Angeles", hour: "numeric", minute: "numeric", second: "numeric", hour12: false
+    }).formatToParts(now)
+    const g = t => +(parts.find(p => p.type === t) || { value: 0 }).value
+    const passed = (g("hour") % 24) * 3600 + g("minute") * 60 + g("second")
+    return new Date(now.getTime() + (86400 - passed) * 1000)
+  } catch (e) {
+    const x = new Date(now); x.setUTCHours(8, 0, 0, 0)
+    if (x <= now) x.setUTCDate(x.getUTCDate() + 1)
+    return x
+  }
+}
+
+function limitError(info) {
+  const e = new Error(info.daily ? "Денний ліміт AI вичерпано" : "Забагато запитів до AI за хвилину")
+  e.limit = info
+  return e
+}
+
+function parseLimit(err) {
+  const det = (err && err.details) || []
+  let retry = 0, daily = false
+  for (const x of det) {
+    if (x.retryDelay) retry = parseFloat(x.retryDelay) || 0
+    for (const v of (x.violations || [])) if (/PerDay|per_day|daily/i.test((v.quotaId || "") + (v.quotaMetric || ""))) daily = true
+  }
+  if (/per day|daily|PerDay/i.test(err.message || "")) daily = true
+  const until = daily ? nextPacificMidnight().getTime() : Date.now() + Math.max(retry, 20) * 1000
+  return { daily, until }
+}
+
+async function aiStatus() {
+  const d = await load()
+  const l = d.settings.aiLimit
+  return l && l.until > Date.now() ? l : null
+}
+
 async function askGemini(text, evs, d) {
   if (!(await ensureKey())) throw new Error("Немає ключа Gemini")
+  const blocked = d.settings.aiLimit
+  if (blocked && blocked.until > Date.now()) throw limitError(blocked)
 
   const evLines = evs.map((ev, i) =>
     "e" + i + " | " + fmt(ev.startDate, "yyyy-MM-dd'T'HH:mm") +
@@ -255,7 +299,19 @@ ${todoCatLines}
     contents: [{ parts: [{ text: prompt }] }],
     generationConfig: { responseMimeType: "application/json", temperature: 0.2 }
   })
-  const res = await r.loadJSON()
+  let res
+  try {
+    res = await r.loadJSON()
+  } catch (e) {
+    throw new Error("Немає інтернету або Gemini не відповідає")
+  }
+  if (res.error && (res.error.code === 429 || res.error.status === "RESOURCE_EXHAUSTED")) {
+    const info = parseLimit(res.error)
+    d.settings.aiLimit = info
+    fm.writeString(path, JSON.stringify(d, null, 1))
+    throw limitError(info)
+  }
+  if (d.settings.aiLimit) delete d.settings.aiLimit
   if (!res.candidates) throw new Error(res.error ? res.error.message : "Gemini не відповів")
   const raw = res.candidates[0].content.parts[0].text.replace(/```json|```/g, "").trim()
   return JSON.parse(raw).actions || []
@@ -414,4 +470,4 @@ function guessLists(text) {
   return out.length ? out : ["shopping", "todo"]
 }
 
-module.exports = { LISTS, load, save, newId, parseLocal, fmt, eventsBetween, ensureKey, process, remindLabel, syncReminders }
+module.exports = { aiStatus, LISTS, load, save, newId, parseLocal, fmt, eventsBetween, ensureKey, process, remindLabel, syncReminders }

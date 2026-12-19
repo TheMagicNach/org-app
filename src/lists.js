@@ -35,7 +35,8 @@ module.exports.run = async (core) => {
       d = await core.load()
       await push({ data: d, events: await getEvents(), toast: lines.join("\n") || "Нічого не знайшов у тексті" })
     } catch (e) {
-      await push({ toast: "Помилка: " + ((e && e.message) || e), error: true })
+      if (e && e.limit) await push({ limit: e.limit, text: text, data: await core.load() })
+      else await push({ toast: "Помилка: " + ((e && e.message) || e), error: true, text: text })
     }
   }
 
@@ -156,6 +157,18 @@ header{position:relative}
 .colors{display:flex;gap:10px;margin:8px 6px;flex-wrap:wrap}
 .colors span{width:30px;height:30px;border-radius:50%;border:3px solid transparent}
 .colors span.on{border-color:var(--text)}
+.limit{position:fixed;inset:0;z-index:50;background:var(--bg);display:none;flex-direction:column;padding:calc(env(safe-area-inset-top) + 40px) 24px calc(env(safe-area-inset-bottom) + 24px);overflow-y:auto}
+.limit.show{display:flex;animation:in .25s ease}
+.limit .big{font-size:64px;text-align:center}
+.limit h2{font-size:26px;text-align:center;margin:10px 0 6px}
+.limit .when{text-align:center;color:var(--accent);font-size:19px;font-weight:700;margin-bottom:18px}
+.limit .box{background:var(--card);border-radius:16px;padding:14px 16px;margin-bottom:10px;font-size:15px;line-height:1.45}
+.limit .box b{display:block;margin-bottom:4px}
+.limit .act{margin-top:auto;display:flex;flex-direction:column;gap:10px;padding-top:16px}
+.limit .act button{border:0;border-radius:14px;padding:16px;font-size:17px;font-weight:600}
+.limit .act .p{background:var(--accent);color:#fff}
+.limit .act .s{background:var(--card);color:var(--text)}
+.aioff{opacity:.45}
 .sw{transition:max-height .35s ease,opacity .35s ease,margin .35s ease}
 .sw.going{opacity:.35}
 .item .chk{transition:background .2s,border-color .2s,transform .2s}
@@ -183,6 +196,7 @@ header{position:relative}
 </div>
 <div class="sheetbg" id="sheetbg"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast"></div>
+<div class="limit" id="limit"></div>
 <script>
 var INIT = __INIT__;
 var NAMES = {shopping:'Покупки', todo:'Справи', note:'Нотатки', events:'Події'};
@@ -603,16 +617,52 @@ function addDirect(){
 }
 function addAI(){
   var v = $('#inp').value.trim(); if (!v){ $('#inp').focus(); return }
+  if (aiLimit && aiLimit.until > Date.now()){ showLimit(aiLimit, v); return }
   $('#inp').value = ''; busy(true); send({type:'ai', text:v});
 }
 $('#plus').onclick = addDirect;
 $('#ai').onclick = addAI;
 $('#inp').onkeydown = function(k){ if (k.key === 'Enter'){ k.preventDefault(); if (tab === 'events') addAI(); else addDirect() } };
+var aiLimit = (data.settings && data.settings.aiLimit && data.settings.aiLimit.until > Date.now()) ? data.settings.aiLimit : null;
+function fmtWhen(t){
+  var d = new Date(t), now = new Date(), tom = new Date(now.getTime() + 86400000);
+  var day = d.toDateString() === now.toDateString() ? 'сьогодні' : d.toDateString() === tom.toDateString() ? 'завтра' : d.toLocaleDateString('uk-UA', {day:'numeric', month:'long'});
+  return day + ' о ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+function left(t){
+  var m = Math.max(0, Math.round((t - Date.now()) / 60000));
+  if (m < 1) return 'менше хвилини'; if (m < 60) return m + ' хв';
+  return Math.floor(m / 60) + ' год ' + (m % 60) + ' хв';
+}
+function markAI(){ $('#ai').classList.toggle('aioff', !!(aiLimit && aiLimit.until > Date.now())) }
+function showLimit(l, text){
+  aiLimit = l; markAI();
+  var target = tab === 'events' ? 'todo' : tab;
+  var o = $('#limit');
+  o.innerHTML = '<div class="big">' + (l.daily ? '🪫' : '⏳') + '</div>' +
+    '<h2>' + (l.daily ? 'Ліміт AI на сьогодні вичерпано' : 'AI просить трохи зачекати') + '</h2>' +
+    '<div class="when">Знову запрацює ' + fmtWhen(l.until) + '<br><small style="color:var(--sub);font-weight:500">через ' + left(l.until) + '</small></div>' +
+    '<div class="box"><b>Що сталося</b>' + (l.daily
+      ? 'Безкоштовний ключ Gemini має денну кількість запитів, і вона закінчилась. Ліміт скидається щодня опівночі за каліфорнійським часом — у Фінляндії це близько 10:00 ранку.'
+      : 'Було забагато запитів за одну хвилину. Це короткий ліміт, він скинеться сам за хвилину.') + '</div>' +
+    '<div class="box"><b>Що працює і зараз</b>Усе, крім ✨: додавання через ＋, галочки, свайпи, перетягування, категорії вручну, нагадування, віджети. Твої дані нікуди не діваються.</div>' +
+    '<div class="box"><b>Гроші</b>Картка до ключа не прив’язана, тому нічого не спишеться — AI просто чекає.</div>' +
+    '<div class="act">' + (text ? '<button class="p" id="lsave">➕ Записати без AI в «' + NAMES[target] + '»</button>' : '') +
+    '<button class="s" id="lok">Зрозуміло</button></div>';
+  if ($('#lsave')) $('#lsave').onclick = function(){
+    data[target].unshift({id:uid(), text:text, done:false, created:Date.now()});
+    $('#inp').value = ''; tab = target; save(); render(); o.classList.remove('show'); toast('Записано без AI');
+  };
+  $('#lok').onclick = function(){ o.classList.remove('show'); if (text && !$('#inp').value) $('#inp').value = text };
+  o.classList.add('show');
+}
 function onUpdate(o){
   if (o.data) data = o.data;
   if (o.events) events = o.events;
   busy(false); render();
-  if (o.toast) toast(o.toast, o.error);
+  if (o.limit) showLimit(o.limit, o.text);
+  else if (o.toast){ toast(o.toast, o.error); if (o.error && o.text && !$('#inp').value) $('#inp').value = o.text }
 }
+markAI();
 render();
 </script></body></html>`

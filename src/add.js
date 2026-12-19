@@ -18,7 +18,17 @@ module.exports.run = async (core, input) => {
     const lines = await core.process(text)
     msg = lines.length ? lines.join("\n") : "Нічого не знайшов у тексті"
   } catch (e) {
-    msg = "Помилка: " + e.message
+    if (e.limit) {
+      const df = new DateFormatter(); df.locale = "uk_UA"; df.dateFormat = "d MMM, HH:mm"
+      msg = (e.limit.daily ? "🪫 Ліміт AI на сьогодні вичерпано." : "⏳ Забагато запитів, зачекай хвилину.") +
+        " Знову запрацює: " + df.string(new Date(e.limit.until)) + ".\n" +
+        "Записую без AI у «Справи»: " + text
+      const d = await core.load()
+      d.todo.unshift({ id: core.newId(), text: text, done: false, created: Date.now() })
+      await core.save(d)
+    } else {
+      msg = "Помилка: " + e.message
+    }
   }
 
   const n = new Notification()
