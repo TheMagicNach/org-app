@@ -19,6 +19,7 @@ async function load() {
   for (const k of Object.keys(LISTS)) if (!Array.isArray(d[k])) d[k] = []
   if (!d.settings) d.settings = {}
   if (!d.settings.lock) d.settings.lock = "shopping"
+  if (!Array.isArray(d.categories) || !d.categories.length) d.categories = DEFAULT_CATS.slice()
   // Історія видаленого: тримаємо 7 днів, максимум 300 записів
   d.history = (Array.isArray(d.history) ? d.history : [])
     .filter(h => h && Date.now() - (h.removedAt || 0) < 7 * 86400000).slice(0, 300)
@@ -117,6 +118,25 @@ async function syncReminders(d) {
   }
 }
 
+const DEFAULT_CATS = [
+  { id: "food", name: "Їжа", emoji: "🍎", color: "#34c759" },
+  { id: "drinks", name: "Напої", emoji: "🥤", color: "#0a84ff" },
+  { id: "home", name: "Побут", emoji: "🧴", color: "#ff9f0a" },
+  { id: "clothes", name: "Одяг", emoji: "👕", color: "#bf5af2" },
+  { id: "health", name: "Аптека", emoji: "💊", color: "#ff375f" },
+  { id: "tech", name: "Техніка", emoji: "🔌", color: "#64d2ff" },
+  { id: "other", name: "Інше", emoji: "📦", color: "#8e8e93" }
+]
+
+function sortShopping(d) {
+  const order = {}
+  d.categories.forEach((c, i) => { order[c.id] = i })
+  const rank = it => (order[it.cat] === undefined ? 999 : order[it.cat])
+  const open = d.shopping.filter(i => !i.done).map((it, i) => [it, i])
+    .sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(p => p[0])
+  d.shopping = open.concat(d.shopping.filter(i => i.done))
+}
+
 function newId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
 }
@@ -170,8 +190,9 @@ async function askGemini(text, evs, d) {
     " | " + ev.title
   ).join("\n") || "(немає)"
 
+  const catLines = d.categories.map(c => c.id + " | " + c.emoji + " " + c.name).join("\n")
   const itemLines = Object.keys(LISTS).flatMap(k =>
-    d[k].filter(i => !i.done).map(i => i.id + " | " + k + " | " + i.text + (i.remind ? " | нагадування " + i.remind + (i.repeat && i.repeat !== "none" ? " " + i.repeat : "") : ""))
+    d[k].filter(i => !i.done).map(i => i.id + " | " + k + " | " + i.text + (k === "shopping" ? " | категорія " + (i.cat || "немає") : "") + (i.remind ? " | нагадування " + i.remind + (i.repeat && i.repeat !== "none" ? " " + i.repeat : "") : ""))
   ).join("\n") || "(немає)"
 
   const prompt = `Ти органайзер. Зараз ${fmt(new Date(), "yyyy-MM-dd'T'HH:mm, EEEE")} (Фінляндія).
@@ -182,8 +203,11 @@ ${evLines}
 Відкриті пункти списків (id | список | текст):
 ${itemLines}
 
+Категорії покупок (id | назва):
+${catLines}
+
 Перетвори текст користувача на дії. Можливі дії:
-- {"op":"add","list":"shopping|todo|note","text":"","due":"YYYY-MM-DD","remind":"","repeat":"none"} — новий пункт. shopping: що купити, тільки товар з кількістю. todo: справа, яку треба зробити. note: запам'ятати на майбутнє. due тільки якщо названо день.
+- {"op":"add","list":"shopping|todo|note","text":"","cat":"","due":"YYYY-MM-DD","remind":"","repeat":"none"} — новий пункт. Для shopping ЗАВЖДИ вкажи cat — id найкращої категорії зі списку вище (якщо нічого не підходить — "other"). shopping: що купити, тільки товар з кількістю. todo: справа, яку треба зробити. note: запам'ятати на майбутнє. due тільки якщо названо день.
   Нагадування: якщо для справи названо час ("о 18", "завтра о 10 замести квартиру", "нагадай о 20 подзвонити мамі"), це todo з remind "YYYY-MM-DDTHH:mm", а НЕ подія календаря.
   Рутина, що повторюється ("щодня о 8 зарядка", "кожен понеділок о 19 винести сміття", "по буднях о 7 ліки"): todo з remind (найближчий такий день і час) і repeat "daily" | "weekdays" | "weekly" | "monthly".
   Якщо час не названо, remind порожній.
@@ -196,6 +220,9 @@ ${itemLines}
   День народження: allDay true, repeat "yearly", назва типу "🎂 День народження Олі".
 - {"op":"event_update","id":"e3","title":"","start":"YYYY-MM-DDTHH:mm","end":"","durationMin":60} — змінити існуючу подію (перенести, перейменувати). Вказуй тільки поля, що міняються.
 - {"op":"event_delete","id":"e3"} — видалити подію. ТІЛЬКИ якщо користувач прямо просить видалити або скасувати саме цю подію. Ніколи не видаляй з власної ініціативи.
+- {"op":"set_cat","id":"","cat":""} — змінити категорію покупки.
+- {"op":"new_cat","name":"","emoji":"","color":"#RRGGBB"} — створити нову категорію, тільки якщо користувач прямо просить.
+- {"op":"sort_shopping"} — відсортувати покупки за категоріями. Якщо просять "відсортуй/розклади покупки": спочатку set_cat для кожної покупки без категорії або з явно невірною, потім sort_shopping.
 - {"op":"done","id":""} — користувач каже, що щось зробив або купив.
 - {"op":"update_item","id":"","text":"","list":"","remind":"","repeat":""} — змінити текст, перенести в інший список, змінити або додати час нагадування чи повтор. Вказуй тільки поля, що міняються. Щоб прибрати нагадування: remind "off".
 Якщо користувач говорить про існуючу подію чи пункт, використовуй їх id, а не створюй нові.
@@ -296,18 +323,22 @@ async function process(text) {
   const d = await load()
   const actions = await askGemini(text, evs, d)
   const lines = []
+  const top = {}
 
   for (const a of actions) {
     try {
       if (a.op === "add" && LISTS[a.list] && a.text) {
         const entry = { id: newId(), text: a.text, done: false, created: Date.now() }
         if (a.due) entry.due = a.due
+        if (a.list === "shopping") entry.cat = d.categories.some(c => c.id === a.cat) ? a.cat : "other"
         if (a.list === "todo" && parseLocal(a.remind) && /T\d{2}:\d{2}/.test(a.remind)) {
           entry.remind = a.remind
           entry.repeat = ["daily", "weekdays", "weekly", "monthly"].includes(a.repeat) ? a.repeat : "none"
         }
-        d[a.list].push(entry)
-        lines.push(LISTS[a.list].split(" ")[0] + " " + a.text + (entry.remind ? " · " + remindLabel(entry) : ""))
+        top[a.list] = (top[a.list] || 0)
+        d[a.list].splice(top[a.list]++, 0, entry)
+        const ce = entry.cat ? d.categories.find(c => c.id === entry.cat) : null
+        lines.push((ce ? ce.emoji : LISTS[a.list].split(" ")[0]) + " " + a.text + (entry.remind ? " · " + remindLabel(entry) : ""))
       } else if (a.op === "event_add") {
         lines.push(await addEvent(a))
       } else if (a.op === "event_update") {
@@ -316,7 +347,18 @@ async function process(text) {
         lines.push(await deleteEvent(a, evs))
       } else if (a.op === "done") {
         const f = findItem(d, a.id)
-        if (f) { f.item.done = true; lines.push("✔️ " + f.item.text) }
+        if (f) { f.item.done = true; f.item.doneAt = Date.now(); lines.push("✔️ " + f.item.text) }
+      } else if (a.op === "set_cat") {
+        const f = findItem(d, a.id)
+        const c = d.categories.find(x => x.id === a.cat)
+        if (f && c) { f.item.cat = c.id; lines.push(c.emoji + " " + f.item.text + " → " + c.name) }
+      } else if (a.op === "new_cat" && a.name) {
+        const id = "c" + newId()
+        d.categories.push({ id, name: a.name, emoji: a.emoji || "🏷", color: /^#[0-9a-f]{6}$/i.test(a.color || "") ? a.color : "#8e8e93" })
+        lines.push("🏷 Нова категорія: " + (a.emoji || "") + " " + a.name)
+      } else if (a.op === "sort_shopping") {
+        sortShopping(d)
+        lines.push("↕︎ Покупки відсортовано")
       } else if (a.op === "update_item") {
         const f = findItem(d, a.id)
         if (f) {
@@ -327,7 +369,7 @@ async function process(text) {
           if (f.item.remind && (a.remind || a.repeat)) lines.push("⏰ " + f.item.text + " · " + remindLabel(f.item))
           if (a.list && LISTS[a.list] && a.list !== f.list) {
             d[f.list] = d[f.list].filter(i => i.id !== f.item.id)
-            d[a.list].push(f.item)
+            d[a.list].unshift(f.item)
             lines.push("➡️ " + f.item.text + " → " + LISTS[a.list])
           } else if (a.text) {
             lines.push("✏️ " + f.item.text)

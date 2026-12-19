@@ -33,20 +33,11 @@ module.exports.run = async (core) => {
   function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1) }
 
   function items(key, n) {
-    let list = d[key].filter(i => !i.done)
-    if (key === "todo") {
-      const next = i => {
-        const t = core.parseLocal(i.remind)
-        if (!t || !/T\d/.test(i.remind)) return Infinity
-        if (!i.repeat || i.repeat === "none") return t.getTime()
-        const x = new Date(); x.setHours(t.getHours(), t.getMinutes(), 0, 0)
-        return x < now ? x.getTime() + 86400000 : x.getTime()
-      }
-      list = list.slice().sort((a, b) => next(a) - next(b))
-    }
+    const list = d[key].filter(i => !i.done)
     return list.slice(0, n).map(i => {
       const t = i.remind && /T\d/.test(i.remind) ? core.parseLocal(i.remind) : null
-      return { title: (t ? core.fmt(t, "HH:mm") + " " : "") + i.text }
+      const c = key === "shopping" && i.cat ? (d.categories || []).find(x => x.id === i.cat) : null
+      return { title: (t ? core.fmt(t, "HH:mm") + " " : "") + i.text, icon: c ? c.emoji : null }
     })
   }
 
@@ -166,8 +157,8 @@ module.exports.run = async (core) => {
       } else {
         const row = c.addStack()
         row.centerAlignContent()
-        const dot = row.addText("○")
-        dot.font = Font.systemFont(10)
+        const dot = row.addText(r.icon || (key === "note" ? "—" : "○"))
+        dot.font = Font.systemFont(r.icon ? 11 : 10)
         dot.textColor = ACCENTS[key] || accent
         row.addSpacer(4)
         const t = row.addText(r.title)
