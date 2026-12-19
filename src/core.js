@@ -27,7 +27,7 @@ async function load() {
   d.history = (Array.isArray(d.history) ? d.history : [])
     .filter(h => h && Date.now() - (h.removedAt || 0) < 7 * 86400000).slice(0, 300)
   const today = new Date().toDateString()
-  for (const it of d.todo) {
+  for (const it of d.todo.concat(d.shopping)) {
     if (it.repeat && it.repeat !== "none" && it.done && it.doneDay !== today) it.done = false
   }
   return d
@@ -94,7 +94,7 @@ function plan(it) {
 
 async function syncReminders(d) {
   const want = {}
-  for (const it of d.todo) for (const p of plan(it)) want[p.id] = { p, it }
+  for (const lst of ["todo", "shopping"]) for (const it of d[lst]) for (const p of plan(it)) want[p.id] = { p, it, lst }
   const pending = await Notification.allPending()
   const remove = []
   const have = {}
@@ -107,15 +107,15 @@ async function syncReminders(d) {
   if (remove.length) Notification.removePending(remove)
   for (const id of Object.keys(want)) {
     if (have[id]) continue
-    const { p, it } = want[id]
+    const { p, it, lst } = want[id]
     const n = new Notification()
     n.identifier = id
-    n.title = "⏰ " + it.text
+    n.title = (lst === "shopping" ? "🛒 Купити: " : "⏰ ") + it.text
     n.body = remindLabel(it)
     n.sound = "alert"
     n.threadIdentifier = "org-reminders"
     n.userInfo = { sig: p.sig }
-    n.openURL = "scriptable:///run/Org?mode=lists&list=todo"
+    n.openURL = "scriptable:///run/Org?mode=lists&list=" + lst
     p.setup(n)
     await n.schedule()
   }
@@ -304,7 +304,7 @@ ${routineLines}
 ${viewHint}
 Перетвори текст користувача на дії. Можливі дії:
 - {"op":"add","list":"shopping|todo|note","text":"","cat":"","due":"YYYY-MM-DD","remind":"","repeat":"none"} — новий пункт. Для shopping і todo ЗАВЖДИ вкажи cat — id найкращої категорії з відповідного списку вище (якщо нічого не підходить — "other"). Наприклад, "подивитися фільм" → watch, "помити посуд" → clean, щоденна рутина → routine. shopping: що купити, тільки товар з кількістю. todo: справа, яку треба зробити. note: запам'ятати на майбутнє. Для note вкажи "page" — id сторінки нотаток, що найкраще підходить за змістом (паролі → сторінка про паролі, якщо така є); якщо жодна не підходить — відкрита зараз сторінка. due тільки якщо названо день.
-  Нагадування: якщо для справи названо час ("о 18", "завтра о 10 замести квартиру", "нагадай о 20 подзвонити мамі"), це todo з remind "YYYY-MM-DDTHH:mm", а НЕ подія календаря.
+  Нагадування: якщо для справи названо час ("о 18", "завтра о 10 замести квартиру", "нагадай о 20 подзвонити мамі"), це todo з remind "YYYY-MM-DDTHH:mm", а НЕ подія календаря. Для покупки теж можна remind: "нагадай о 18 купити молоко" → shopping "Молоко" з remind.
   Повторюване нагадування ТІЛЬКИ якщо прямо сказано "нагадуй" ("нагадуй щодня о 21 пити ліки"): todo з remind і repeat "daily" | "weekdays" | "weekly" | "monthly".
   Якщо час не названо, remind порожній.
 - {"op":"routine_add","text":"","time":"HH:MM","days":[1,2,3,4,5,6,0]} — пункт тижневого розкладу (рутини), що повторюється у певні дні в певний час: "щодня о 7 підйом", "пн, ср, пт о 18 зал", "в суботу в обід прибирання". days — дні тижня: 1=пн, 2=вт, 3=ср, 4=чт, 5=пт, 6=сб, 0=нд; щодня = всі 7; по буднях = [1,2,3,4,5]; вихідні = [6,0]. Час словами: ранок 08:00, обід 13:00, вечір 19:00, ніч 22:00. Кілька різних дій — кілька routine_add.
@@ -448,7 +448,7 @@ async function process(text, opts) {
           if (pg !== "main") entry.page = pg
         }
         if (CATKEY[a.list]) entry.cat = d[CATKEY[a.list]].some(c => c.id === a.cat) ? a.cat : "other"
-        if (a.list === "todo" && parseLocal(a.remind) && /T\d{2}:\d{2}/.test(a.remind)) {
+        if ((a.list === "todo" || a.list === "shopping") && parseLocal(a.remind) && /T\d{2}:\d{2}/.test(a.remind)) {
           entry.remind = a.remind
           entry.repeat = ["daily", "weekdays", "weekly", "monthly"].includes(a.repeat) ? a.repeat : "none"
         }

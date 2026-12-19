@@ -629,8 +629,7 @@ function itemSheet(it){
     if (pg.id === pageOf(it)) return;
     acts.push({label:'📄  На сторінку ' + pg.emoji + ' ' + pg.name, fn:function(){ if (pg.id === 'main') delete it.page; else it.page = pg.id; save(); render(); toast('Перенесено на «' + pg.name + '»') }});
   });
-  acts.push({label:'⬆️  Підняти нагору', fn:function(){ data[from] = data[from].filter(function(x){ return x.id !== it.id }); data[from].unshift(it); save(); render() }});
-  if (from === 'todo') acts.push({label:'⏰  ' + (it.remind ? 'Змінити нагадування' : 'Нагадати…'), fn:function(){ setTimeout(function(){ remindDialog(it) }, 260) }});
+  if (from === 'todo' || from === 'shopping') acts.push({label:'⏰  ' + (it.remind ? 'Змінити нагадування' : 'Нагадати…'), fn:function(){ setTimeout(function(){ remindDialog(it) }, 260) }});
   Object.keys(NAMES).forEach(function(k){
     if (k === from || k === 'events') return;
     acts.push({label:'➡️  Перенести в ' + ICONS[k] + ' ' + NAMES[k], fn:function(){
