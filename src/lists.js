@@ -188,6 +188,7 @@ header h1{margin-top:44px!important}
 .hlist{max-height:55vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .item{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .mark{width:26px;flex:none;text-align:center;color:var(--accent);font-size:20px;font-weight:700}
+.clk{flex:none;font-size:15px;opacity:.9}
 .cat{flex:none;width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:17px}
 .sw.lift{z-index:4;transform:scale(1.03);box-shadow:0 10px 28px rgba(0,0,0,.35);transition:transform .15s}
 .sw.lift .item{opacity:.95}
@@ -402,7 +403,8 @@ function rowHtml(it){
     : c ? '<button class="chk" data-act="chk" style="border-color:' + c.color + (it.done ? ';background:' + c.color : '') + '"></button>'
     : '<button class="chk" data-act="chk"></button>';
   var sub = it.remind ? '<small class="rem">' + remLabel(it) + '</small>' : (it.due ? '<small>до ' + esc(it.due) + '</small>' : '');
-  var chip = c ? '<span class="cat" data-act="cat" style="background:' + hexA(c.color, .18) + '">' + c.emoji + '</span>' : '';
+  var chip = (it.remind && !it.done ? '<span class="clk" title="' + esc(remLabel(it)) + '">⏰</span>' : '') +
+    (c ? '<span class="cat" data-act="cat" style="background:' + hexA(c.color, .18) + '">' + c.emoji + '</span>' : '');
   var bgL = note ? '<div class="bg l" style="background:#ff3b30">🗑 Видалити</div>' : '<div class="bg l">' + (it.done ? '↩︎ Повернути' : '✓ Готово') + '</div>';
   return '<div class="sw" data-sw="' + it.id + '"' + (it.done ? ' data-done="1"' : '') + '>' + bgL + '<div class="bg r" style="display:none">Видалити 🗑</div>' +
     '<div class="item' + (it.done ? ' done' : '') + '" data-id="' + it.id + '"' + (c ? ' style="box-shadow:inset 4px 0 0 ' + c.color + '"' : '') + '>' + left +

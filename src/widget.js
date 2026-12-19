@@ -38,7 +38,7 @@ module.exports.run = async (core) => {
       const t = i.remind && /T\d/.test(i.remind) ? core.parseLocal(i.remind) : null
       const cl = key === "shopping" ? d.categories : key === "todo" ? d.todoCategories : null
       const c = cl && i.cat ? cl.find(x => x.id === i.cat) : null
-      return { title: (t ? core.fmt(t, "HH:mm") + " " : "") + i.text, color: c ? c.color : null }
+      return { title: (t ? core.fmt(t, "HH:mm") + " " : "") + i.text, color: c ? c.color : null, remind: !!i.remind }
     })
   }
 
@@ -175,6 +175,17 @@ module.exports.run = async (core) => {
         t.font = Font.semiboldSystemFont(13)
         t.textColor = fg
         t.lineLimit = 1
+        if (r.remind) {
+          row.addSpacer()
+          try {
+            const al = SFSymbol.named("alarm.fill")
+            const ai = row.addImage(al.image)
+            ai.imageSize = new Size(10, 10)
+            ai.tintColor = ACCENTS[key] || accent
+          } catch (e) {
+            row.addText("⏰").font = Font.systemFont(9)
+          }
+        }
         if (i < shown.length - 1) c.addSpacer(3)
       }
     })
