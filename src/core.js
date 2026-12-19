@@ -92,7 +92,67 @@ function plan(it) {
   return []
 }
 
+// ---------- Ранковий план дня ----------
+// Ставить одне сповіщення на ранок з планом на день. Якщо на день нічого немає — сповіщення не буде.
+// Оновлюється при кожному збереженні та кожному оновленні віджета, тож план завжди свіжий.
+async function syncMorning(d) {
+  const ID = "orgm-morning"
+  const m = d.settings.morning || { on: true, time: "08:00" }
+  const pend = (await Notification.allPending()).find(n => n.identifier === ID)
+  if (!m.on) { if (pend) Notification.removePending([ID]); return }
+
+  const [hh, mm] = String(m.time || "08:00").split(":").map(Number)
+  const now = new Date()
+  const at = new Date(now); at.setHours(hh, mm, 0, 0)
+  if (at <= now) at.setDate(at.getDate() + 1)
+  const dayStart = new Date(at); dayStart.setHours(0, 0, 0, 0)
+  const dayEnd = new Date(dayStart.getTime() + 86400000)
+  const ds = dayStart.toDateString()
+  const hm = x => fmt(x, "HH:mm")
+
+  const lines = []
+  const evs = (await eventsBetween(dayStart, dayEnd)).filter(e => e.endDate > dayStart)
+  for (const e of evs.slice(0, 4)) lines.push("📅 " + (e.isAllDay ? "" : hm(e.startDate) + " ") + e.title)
+  if (evs.length > 4) lines.push("📅 … ще " + (evs.length - 4))
+
+  const rt = (d.routine || []).filter(r => r.days.includes(dayStart.getDay())).sort((a, b) => (a.time < b.time ? -1 : 1))
+  if (rt.length) lines.push("🔁 " + rt.slice(0, 5).map(r => r.time + " " + r.text).join(" · ") + (rt.length > 5 ? " …" : ""))
+
+  const rem = []
+  for (const lst of ["todo", "shopping"]) for (const it of d[lst]) {
+    if (it.done || !it.remind) continue
+    const t = parseLocal(it.remind)
+    if (!t) continue
+    const daily = it.repeat === "daily" || (it.repeat === "weekdays" && dayStart.getDay() % 6 !== 0) ||
+      (it.repeat === "weekly" && t.getDay() === dayStart.getDay()) || (it.repeat === "monthly" && t.getDate() === dayStart.getDate())
+    if (daily || t.toDateString() === ds) rem.push(hm(t) + " " + it.text)
+  }
+  rem.sort()
+  if (rem.length) lines.push("⏰ " + rem.slice(0, 4).join(" · ") + (rem.length > 4 ? " …" : ""))
+
+  const todo = d.todo.filter(i => !i.done)
+  if (todo.length) lines.push("✅ Справ: " + todo.length + " — " + todo.slice(0, 3).map(i => i.text).join(", ") + (todo.length > 3 ? "…" : ""))
+  const shop = d.shopping.filter(i => !i.done)
+  if (shop.length) lines.push("🛒 Купити: " + shop.slice(0, 4).map(i => i.text).join(", ") + (shop.length > 4 ? " +" + (shop.length - 4) : ""))
+
+  if (!lines.length) { if (pend) Notification.removePending([ID]); return }
+  const body = lines.join("\n")
+  const sig = at.getTime() + "|" + body
+  if (pend && pend.userInfo && pend.userInfo.sig === sig) return
+  if (pend) Notification.removePending([ID])
+  const n = new Notification()
+  n.identifier = ID
+  n.title = "🌅 План на " + (ds === now.toDateString() ? "сьогодні" : fmt(at, "EEEE, d MMMM"))
+  n.body = body
+  n.threadIdentifier = "org-morning"
+  n.userInfo = { sig }
+  n.openURL = "scriptable:///run/Org?mode=lists"
+  n.setTriggerDate(at)
+  await n.schedule()
+}
+
 async function syncReminders(d) {
+  syncMorning(d).catch(() => {})
   const want = {}
   for (const lst of ["todo", "shopping"]) for (const it of d[lst]) for (const p of plan(it)) want[p.id] = { p, it, lst }
   const pending = await Notification.allPending()
@@ -547,4 +607,4 @@ function guessLists(text) {
   return out.length ? out : ["shopping", "todo"]
 }
 
-module.exports = { aiStatus, aiUsage, LISTS, load, save, newId, parseLocal, fmt, eventsBetween, ensureKey, process, remindLabel, syncReminders }
+module.exports = { syncMorning, aiStatus, aiUsage, LISTS, load, save, newId, parseLocal, fmt, eventsBetween, ensureKey, process, remindLabel, syncReminders }

@@ -2,6 +2,7 @@
 // Зміни передаються з HTML у Scriptable через перехоплення посилань orgapp://
 module.exports.run = async (core) => {
   let d = await core.load()
+  core.syncMorning(d).catch(() => {})
   const qp = args.queryParameters || {}
   let tab = qp.list || d.settings.tab || "shopping"
   if (!["shopping", "todo", "note", "events"].includes(tab)) tab = "shopping"
@@ -290,7 +291,7 @@ function toast(msg, err){
   clearTimeout(toastTimer); toastTimer = setTimeout(function(){ t.className = 'toast' + (err ? ' err' : '') }, 3500);
 }
 var WD = ['нд','пн','вт','ср','чт','пт','сб'];
-function parseL(v){ var m = String(v||'').match(/(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/); return m ? new Date(+m[1], m[2]-1, +m[3], +m[4], +m[5]) : null }
+function parseL(v){ var m = String(v||'').match(/(\\d{4})-(\\d{1,2})-(\\d{1,2})[T ](\\d{1,2}):(\\d{2})/); return m ? new Date(+m[1], m[2]-1, +m[3], +m[4], +m[5]) : null }
 function pad(n){ return (n < 10 ? '0' : '') + n }
 function toLocalStr(d){ return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()) }
 function remLabel(it){
@@ -309,6 +310,7 @@ function remindDialog(it){
   var t = parseL(it.remind) || (function(){ var x = new Date(); x.setHours(x.getHours() + 1, 0, 0, 0); return x })();
   var rep = it.repeat || 'none';
   s.innerHTML = '<div class="dlg"><h3>⏰ ' + esc(it.text) + '</h3>' +
+    (it.remind ? '<div class="info" style="font-size:16px;color:var(--accent);font-weight:600">Зараз: ' + (remLabel(it) || esc(it.remind)) + '</div>' : '') +
     '<label>Коли нагадати</label><input type="datetime-local" id="rdt" value="' + toLocalStr(t) + '">' +
     '<label>Повторювати</label><select id="rrep">' +
     [['none','Один раз'],['daily','Щодня'],['weekdays','По буднях'],['weekly','Щотижня'],['monthly','Щомісяця']].map(function(o){ return '<option value="' + o[0] + '"' + (o[0] === rep ? ' selected' : '') + '>' + o[1] + '</option>' }).join('') +
@@ -403,7 +405,7 @@ function rowHtml(it){
     : c ? '<button class="chk" data-act="chk" style="border-color:' + c.color + (it.done ? ';background:' + c.color : '') + '"></button>'
     : '<button class="chk" data-act="chk"></button>';
   var sub = it.remind ? '<small class="rem">' + remLabel(it) + '</small>' : (it.due ? '<small>до ' + esc(it.due) + '</small>' : '');
-  var chip = (it.remind && !it.done ? '<span class="clk" title="' + esc(remLabel(it)) + '">⏰</span>' : '') +
+  var chip = (it.remind && !it.done ? '<span class="clk" data-act="rem">⏰</span>' : '') +
     (c ? '<span class="cat" data-act="cat" style="background:' + hexA(c.color, .18) + '">' + c.emoji + '</span>' : '');
   var bgL = note ? '<div class="bg l" style="background:#ff3b30">🗑 Видалити</div>' : '<div class="bg l">' + (it.done ? '↩︎ Повернути' : '✓ Готово') + '</div>';
   return '<div class="sw" data-sw="' + it.id + '"' + (it.done ? ' data-done="1"' : '') + '>' + bgL + '<div class="bg r" style="display:none">Видалити 🗑</div>' +
@@ -538,12 +540,26 @@ function removeRoutine(r){
   save(); render(); toast('Видалено · є в 🕘 Історії');
 }
 function setView(v){ view = v; data.settings = data.settings || {}; data.settings.view = v; closeDrawer(); save(); render(); $('#main').scrollTop = 0 }
+function mornSet(){ data.settings = data.settings || {}; return data.settings.morning || (data.settings.morning = {on:true, time:'08:00'}) }
+function morningDialog(){
+  var m = mornSet(), bg = $('#sheetbg'), s = $('#sheet'), on = m.on;
+  s.innerHTML = '<div class="dlg"><h3>🌅 Ранковий план</h3>' +
+    '<div class="info">Щоранку одне сповіщення: події, рутина, нагадування, справи і що купити на цей день. Якщо на день нічого немає — сповіщення не прийде.</div>' +
+    '<label>Увімкнено</label><div class="daychk"><span data-on="1" class="' + (on ? 'on' : '') + '">Так</span><span data-on="0" class="' + (on ? '' : 'on') + '">Ні</span></div>' +
+    '<label>Час</label><input type="time" id="mt" value="' + m.time + '">' +
+    '<div class="row"><button class="ok" id="mok">Зберегти</button></div></div>';
+  s.querySelectorAll('[data-on]').forEach(function(x){ x.onclick = function(){ on = x.dataset.on === '1'; s.querySelectorAll('[data-on]').forEach(function(y){ y.classList.toggle('on', y === x) }) } });
+  bg.onclick = function(e){ if (e.target === bg) bg.classList.remove('show') };
+  $('#mok').onclick = function(){ m.on = on; m.time = $('#mt').value || '08:00'; bg.classList.remove('show'); save(); toast(on ? '🌅 План щодня о ' + m.time : 'Ранковий план вимкнено') };
+  bg.classList.add('show');
+}
 function openDrawer(){
   var nOpen = ['shopping','todo','note'].reduce(function(a, k){ return a + data[k].filter(function(i){ return !i.done }).length }, 0);
   var today = new Date().getDay(), nR = routine().filter(function(r){ return r.days.indexOf(today) >= 0 }).length;
   $('#drawer').innerHTML = '<h2>Org</h2>' +
     '<button class="di' + (view === 'lists' ? ' on' : '') + '" data-v="lists"><span class="e">📋</span><span>Мої списки<small>Покупки, справи, нотатки, події · ' + nOpen + ' відкритих</small></span></button>' +
     '<button class="di' + (view === 'routine' ? ' on' : '') + '" data-v="routine"><span class="e">🔁</span><span>Рутина<small>Розклад дня і тижня · сьогодні ' + nR + '</small></span></button>' +
+    '<button class="di" data-a="morning"><span class="e">🌅</span><span>Ранковий план<small>' + (mornSet().on ? 'Щодня о ' + mornSet().time + ', якщо є що робити' : 'Вимкнено') + '</small></span></button>' +
     '<button class="di" data-a="ai"><span class="e">✨</span><span>AI-ліміт<small>Залишилось ' + usage().left + ' з ' + usage().limit + ' сьогодні</small></span></button>' +
     '';
   $('#drawer').classList.add('show'); $('#drawerbg').classList.add('show');
@@ -698,6 +714,7 @@ $('#drawer').onclick = function(e){
   if (b.dataset.v) setView(b.dataset.v);
   else if (b.dataset.a === 'hist'){ closeDrawer(); setTimeout(historySheet, 250) }
   else if (b.dataset.a === 'ai'){ closeDrawer(); setTimeout(function(){ aiInfo(false) }, 250) }
+  else if (b.dataset.a === 'morning'){ closeDrawer(); setTimeout(morningDialog, 250) }
 };
 // свайп від лівого краю відкриває меню, свайп вліво по меню — закриває
 (function(){
@@ -855,6 +872,7 @@ $('#main').onclick = function(e){
   var a = e.target.closest('[data-act]'); a = a ? a.dataset.act : 'edit';
   if (a === 'chk') toggleDone(it)
   else if (a === 'cat') catSheet(it);
+  else if (a === 'rem') remindDialog(it);
   else if (a === 'more') itemSheet(it);
   else startEdit(it);
 };

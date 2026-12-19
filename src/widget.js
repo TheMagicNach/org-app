@@ -3,6 +3,7 @@
 // Parameter віджета (необов'язково): shopping, todo, note, events — тоді показує один список.
 module.exports.run = async (core) => {
   const d = await core.load()
+  try { await core.syncMorning(d) } catch (e) {}
   const fam = config.widgetFamily || "medium"
   const isLock = fam.startsWith("accessory")
   const TITLES = Object.assign({}, core.LISTS, { events: "📅 Події" })
