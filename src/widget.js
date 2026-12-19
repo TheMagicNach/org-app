@@ -36,7 +36,8 @@ module.exports.run = async (core) => {
     const list = d[key].filter(i => !i.done)
     return list.slice(0, n).map(i => {
       const t = i.remind && /T\d/.test(i.remind) ? core.parseLocal(i.remind) : null
-      const c = key === "shopping" && i.cat ? (d.categories || []).find(x => x.id === i.cat) : null
+      const cl = key === "shopping" ? d.categories : key === "todo" ? d.todoCategories : null
+      const c = cl && i.cat ? cl.find(x => x.id === i.cat) : null
       return { title: (t ? core.fmt(t, "HH:mm") + " " : "") + i.text, icon: c ? c.emoji : null }
     })
   }

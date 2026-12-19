@@ -261,22 +261,24 @@ function busy(b){ var a = $('#ai'); a.classList.toggle('busy', b); a.disabled = 
 
 // ---------- Категорії покупок ----------
 var PALETTE = ['#34c759','#0a84ff','#ff9f0a','#bf5af2','#ff375f','#64d2ff','#ffd60a','#ac8e68','#8e8e93'];
-function cats(){ return data.categories || [] }
-function catOf(it){ var c = cats().find(function(x){ return x.id === it.cat }); return c || null }
+var CATKEY = {shopping:'categories', todo:'todoCategories'};
+function hasCats(list){ return !!CATKEY[list || tab] }
+function cats(list){ return data[CATKEY[list || tab]] || [] }
+function catOf(it, list){ var c = cats(list).find(function(x){ return x.id === it.cat }); return c || null }
 function hexA(hex, a){ var n = parseInt(hex.slice(1), 16); return 'rgba(' + (n >> 16 & 255) + ',' + (n >> 8 & 255) + ',' + (n & 255) + ',' + a + ')' }
-function sortShopping(){
+function sortByCat(){
   var order = {}; cats().forEach(function(c, i){ order[c.id] = i });
-  var list = data.shopping, open = list.filter(function(i){ return !i.done }), done = list.filter(function(i){ return i.done });
+  var list = data[tab], open = list.filter(function(i){ return !i.done }), done = list.filter(function(i){ return i.done });
   open = open.map(function(it, i){ return [it, i] }).sort(function(a, b){
     var x = order[a[0].cat], y = order[b[0].cat];
     x = x === undefined ? 999 : x; y = y === undefined ? 999 : y;
     return x - y || a[1] - b[1];
   }).map(function(p){ return p[0] });
-  data.shopping = open.concat(done);
+  data[tab] = open.concat(done);
 }
 
 function rowHtml(it){
-  var note = tab === 'note', c = tab === 'shopping' ? catOf(it) : null;
+  var note = tab === 'note', c = hasCats() ? catOf(it) : null;
   var left = note ? '<span class="mark">—</span>'
     : c ? '<button class="chk" data-act="chk" style="border-color:' + c.color + (it.done ? ';background:' + c.color : '') + '"></button>'
     : '<button class="chk" data-act="chk"></button>';
@@ -333,7 +335,7 @@ function catSheet(it){
 }
 function newCatSheet(it){
   var bg = $('#sheetbg'), s = $('#sheet'), color = PALETTE[0];
-  s.innerHTML = '<div class="dlg"><h3>➕ Нова категорія</h3><label>Смайлик</label><input id="ce" value="🏷" maxlength="4"><label>Назва</label><input id="cn" placeholder="Наприклад: Для авто"><label>Колір</label><div class="colors">' +
+  s.innerHTML = '<div class="dlg"><h3>➕ Нова категорія</h3><label>Смайлик</label><input id="ce" value="🏷" maxlength="4"><label>Назва</label><input id="cn" placeholder="Наприклад: Спорт"><label>Колір</label><div class="colors">' +
     PALETTE.map(function(c, i){ return '<span data-col="' + c + '" class="' + (i ? '' : 'on') + '" style="background:' + c + '"></span>' }).join('') +
     '</div><div class="row"><button class="ok" id="cok">Створити</button></div><button class="cancel" id="ccan" style="display:block;width:100%;border:0;background:none;color:var(--text);font-size:17px;padding:15px 6px;font-weight:600">Скасувати</button></div>';
   s.querySelectorAll('[data-col]').forEach(function(x){ x.onclick = function(){ color = x.dataset.col; s.querySelectorAll('[data-col]').forEach(function(y){ y.classList.toggle('on', y === x) }) } });
@@ -341,7 +343,7 @@ function newCatSheet(it){
   $('#cok').onclick = function(){
     var name = $('#cn').value.trim(); if (!name){ $('#cn').focus(); return }
     var c = {id: 'c' + uid(), name: name, emoji: $('#ce').value.trim() || '🏷', color: color};
-    data.categories = cats().concat([c]); it.cat = c.id;
+    data[CATKEY[tab]] = cats().concat([c]); it.cat = c.id;
     bg.classList.remove('show'); save(); render(); toast(c.emoji + ' ' + c.name + ' створено');
   };
 }
@@ -369,7 +371,7 @@ function render(){
     var open = list.filter(function(i){ return !i.done }), done = list.filter(function(i){ return i.done });
     $('#sub').textContent = list.length ? (open.length ? 'Залишилось: ' + open.length : 'Все зроблено 🎉') : '';
     if (!list.length) h = '<div class="empty">Тут поки порожньо<small>Напиши внизу і натисни ＋ або ✨</small></div>';
-    if (tab === 'shopping' && open.length > 1) h += '<div class="tools"><button id="sortcat">↕︎ Сортувати за категоріями</button></div>';
+    if (hasCats() && open.length > 1) h += '<div class="tools"><button id="sortcat">↕︎ Сортувати за категоріями</button></div>';
     if (tab === 'shopping'){
       open.forEach(function(it){ h += rowHtml(it) });
       if (done.length){
@@ -414,7 +416,7 @@ function startEdit(it){
 function itemSheet(it){
   var from = tab;
   var acts = [{label:'✏️  Змінити текст', fn:function(){ startEdit(it) }}];
-  if (from === 'shopping') acts.push({label:'🏷  Категорія', fn:function(){ setTimeout(function(){ catSheet(it) }, 260) }});
+  if (hasCats(from)) acts.push({label:'🏷  Категорія', fn:function(){ setTimeout(function(){ catSheet(it) }, 260) }});
   acts.push({label:'⬆️  Підняти нагору', fn:function(){ data[from] = data[from].filter(function(x){ return x.id !== it.id }); data[from].unshift(it); save(); render() }});
   if (from === 'todo') acts.push({label:'⏰  ' + (it.remind ? 'Змінити нагадування' : 'Нагадати…'), fn:function(){ setTimeout(function(){ remindDialog(it) }, 260) }});
   Object.keys(NAMES).forEach(function(k){
@@ -428,7 +430,7 @@ function itemSheet(it){
   acts.push({label:'🗑  Видалити', cls:'red', fn:function(){
     removeItem(from, it); save(); render(); toast('Видалено · є в 🕘 Історії');
   }});
-  var c = from === 'shopping' ? catOf(it) : null;
+  var c = hasCats(from) ? catOf(it, from) : null;
   var info = '🕓 Створено: ' + fmtDate(it.created) +
     (it.done && it.doneAt ? '<br>✓ Виконано: ' + fmtDate(it.doneAt) : '') +
     (c ? '<br>' + c.emoji + ' Категорія: ' + esc(c.name) : '') +
@@ -573,7 +575,7 @@ $('#tabs').onclick = function(e){
 $('#main').onclick = function(e){
   if (justSwiped) return;
   if (e.target.closest('#donetoggle')){ showDone = !showDone; e.target.closest('.donebox').classList.toggle('open', showDone); return }
-  if (e.target.id === 'sortcat'){ sortShopping(); save(); render(); toast('Відсортовано за категоріями'); return }
+  if (e.target.id === 'sortcat'){ sortByCat(); save(); render(); toast('Відсортовано за категоріями'); return }
   if (e.target.id === 'clear'){ data[tab].filter(function(i){ return i.done }).forEach(function(i){ removeItem(tab, i) }); save(); render(); toast('Перенесено в 🕘 Історію'); return }
   var more = e.target.closest('[data-evmore]');
   if (more){
