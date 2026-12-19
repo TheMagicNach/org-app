@@ -83,17 +83,20 @@ const HTML = `<!doctype html><html><head><meta charset="utf-8">
 :root{--bg:#f2f2f7;--card:#fff;--text:#111;--sub:#8e8e93;--accent:#5b5bf6;--line:rgba(0,0,0,.08);--bar:rgba(242,242,247,.85)}
 @media (prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--text:#f2f2f7;--sub:#8e8e93;--line:rgba(255,255,255,.1);--bar:rgba(0,0,0,.8)}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none}
 body{margin:0;background:var(--bg);color:var(--text);font:17px -apple-system,system-ui,sans-serif}
+#app{position:fixed;left:0;right:0;top:0;height:100%;display:flex;flex-direction:column}
+#app > header,#app > .tabs,#app > .bar{flex:none}
 header{padding:calc(env(safe-area-inset-top) + 16px) 20px 4px}
 h1{font-size:34px;font-weight:800;margin:0;letter-spacing:-.5px}
 .sub{color:var(--sub);font-size:15px;margin-top:2px;min-height:18px}
-.tabs{display:flex;gap:8px;padding:12px 16px;position:sticky;top:0;background:var(--bg);z-index:5}
+.tabs{display:flex;gap:8px;padding:12px 16px;background:var(--bg);z-index:5}
 .tab{flex:1;position:relative;border:0;border-radius:16px;padding:10px 2px 8px;background:var(--card);color:var(--text);font-size:12px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:3px;transition:.15s}
 .tab .e{font-size:22px}
 .tab.on{background:var(--accent);color:#fff;transform:scale(1.03)}
 .badge{position:absolute;top:4px;right:6px;background:#ff3b30;color:#fff;border-radius:10px;font-size:11px;min-width:18px;height:18px;line-height:18px;padding:0 5px}
 .tab.on .badge{background:#fff;color:var(--accent)}
-main{padding:4px 16px calc(env(safe-area-inset-bottom) + 100px)}
+main{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:4px 16px 20px}
 .item{display:flex;align-items:center;gap:12px;background:var(--card);border-radius:16px;padding:14px;margin-bottom:8px;animation:in .2s ease}
 @keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .chk{width:26px;height:26px;border-radius:50%;border:2px solid var(--sub);background:none;flex:none;padding:0;color:#fff;font-size:15px;font-weight:700}
@@ -110,11 +113,15 @@ main{padding:4px 16px calc(env(safe-area-inset-bottom) + 100px)}
 .empty small{display:block;font-size:14px;margin-top:6px}
 .clear{display:block;margin:14px auto;border:0;background:none;color:#ff3b30;font-size:15px}
 input.edit{width:100%;border:0;background:none;font:inherit;color:inherit;outline:none;padding:0}
-.bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;padding:10px 12px calc(env(safe-area-inset-bottom) + 10px);background:var(--bar);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);border-top:1px solid var(--line);z-index:10}
+.bar{position:relative;display:flex;gap:8px;padding:10px 12px calc(env(safe-area-inset-bottom) + 10px);background:var(--bar);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);border-top:1px solid var(--line);z-index:10}
 .bar input{flex:1;min-width:0;border:0;border-radius:22px;padding:12px 16px;font-size:17px;background:var(--card);color:var(--text);outline:none}
 .bar button{width:46px;height:46px;border-radius:50%;border:0;font-size:20px;background:var(--card);color:var(--text);flex:none}
 .bar .ai{background:var(--accent);color:#fff}
 .bar .ai.busy{animation:pulse 1s infinite}
+#app.kb .bar{padding-bottom:8px}
+#app.kb header{display:none}
+#app.kb .tabs{padding-top:calc(env(safe-area-inset-top) + 8px)}
+#app.kb ~ .toast{bottom:auto;top:calc(env(safe-area-inset-top) + 76px)}
 @keyframes pulse{50%{opacity:.4}}
 .sheetbg{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:flex-end;z-index:20;opacity:0;pointer-events:none;transition:.2s}
 .sheetbg.show{opacity:1;pointer-events:auto}
@@ -189,6 +196,7 @@ header{position:relative}
 .dlg .ok{background:var(--accent);color:#fff}
 .dlg .off{background:var(--bg);color:#ff3b30}
 </style></head><body>
+<div id="app">
 <header><h1 id="title"></h1><div class="sub" id="sub"></div><button id="hist">🕘 Історія</button><button id="aipill"></button></header>
 <div class="tabs" id="tabs"></div>
 <main id="main"></main>
@@ -196,6 +204,7 @@ header{position:relative}
   <input id="inp" autocomplete="off" enterkeyhint="send">
   <button id="plus">＋</button>
   <button id="ai" class="ai">✨</button>
+</div>
 </div>
 <div class="sheetbg" id="sheetbg"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast"></div>
@@ -527,8 +536,9 @@ function autoScroll(){
   clearInterval(scrollT);
   scrollT = setInterval(function(){
     if (!dragging){ clearInterval(scrollT); return }
-    var v = lastY < 140 ? -8 : lastY > window.innerHeight - 160 ? 8 : 0;
-    if (v){ window.scrollBy(0, v); dragMove(lastY) }
+    var mr = $('#main').getBoundingClientRect();
+    var v = lastY < mr.top + 60 ? -8 : lastY > mr.bottom - 60 ? 8 : 0;
+    if (v){ $('#main').scrollTop += v; dragMove(lastY) }
   }, 16);
 }
 $('#main').addEventListener('touchmove', function(e){
@@ -588,7 +598,7 @@ function openCal(ev){ send({type:'openCal', start:ev.start}) }
 
 $('#tabs').onclick = function(e){
   var b = e.target.closest('.tab'); if (!b) return;
-  tab = b.dataset.k; save(); render(); window.scrollTo(0, 0);
+  tab = b.dataset.k; save(); render(); $('#main').scrollTop = 0;
 };
 $('#main').onclick = function(e){
   if (justSwiped) return;
@@ -617,7 +627,7 @@ $('#main').onclick = function(e){
 function addDirect(){
   var v = $('#inp').value.trim(); if (!v){ $('#inp').focus(); return }
   data[tab].unshift({id:uid(), text:v, done:false, created:Date.now()});
-  $('#inp').value = ''; save(); render();
+  $('#inp').value = ''; save(); render(); $('#main').scrollTop = 0; $('#inp').focus();
 }
 function addAI(){
   var v = $('#inp').value.trim(); if (!v){ $('#inp').focus(); return }
@@ -677,11 +687,45 @@ function aiInfo(warn){
     var v = parseInt($('#alim').value, 10);
     if (v > 0 && v !== u.limit){ data.settings.aiDailyLimit = v; save(); }
     close(); markAI();
+
+// ---------- Клавіатура: поле вводу завжди одразу над клавіатурою ----------
+(function(){
+  var vv = window.visualViewport, app = $('#app');
+  function fit(){
+    if (!vv) return;
+    app.style.height = vv.height + 'px';
+    app.style.top = vv.offsetTop + 'px';
+    app.classList.toggle('kb', window.innerHeight - vv.height > 120);
+    if (window.scrollY) window.scrollTo(0, 0);
+  }
+  if (vv){ vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit) }
+  window.addEventListener('scroll', function(){ if (window.scrollY) window.scrollTo(0, 0) });
+  $('#inp').addEventListener('focus', function(){ setTimeout(fit, 50); setTimeout(fit, 350) });
+  $('#inp').addEventListener('blur', function(){ setTimeout(fit, 50); setTimeout(fit, 350) });
+  fit();
+})();
   };
   bg.classList.add('show');
 }
 function showLimit(l, text){
   aiLimit = l; markAI();
+
+// ---------- Клавіатура: поле вводу завжди одразу над клавіатурою ----------
+(function(){
+  var vv = window.visualViewport, app = $('#app');
+  function fit(){
+    if (!vv) return;
+    app.style.height = vv.height + 'px';
+    app.style.top = vv.offsetTop + 'px';
+    app.classList.toggle('kb', window.innerHeight - vv.height > 120);
+    if (window.scrollY) window.scrollTo(0, 0);
+  }
+  if (vv){ vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit) }
+  window.addEventListener('scroll', function(){ if (window.scrollY) window.scrollTo(0, 0) });
+  $('#inp').addEventListener('focus', function(){ setTimeout(fit, 50); setTimeout(fit, 350) });
+  $('#inp').addEventListener('blur', function(){ setTimeout(fit, 50); setTimeout(fit, 350) });
+  fit();
+})();
   var target = tab === 'events' ? 'todo' : tab;
   var o = $('#limit');
   o.innerHTML = '<div class="big">' + (l.daily ? '🪫' : '⏳') + '</div>' +
@@ -706,6 +750,23 @@ function onUpdate(o){
   if (o.events) events = o.events;
   busy(false); render();
   markAI();
+
+// ---------- Клавіатура: поле вводу завжди одразу над клавіатурою ----------
+(function(){
+  var vv = window.visualViewport, app = $('#app');
+  function fit(){
+    if (!vv) return;
+    app.style.height = vv.height + 'px';
+    app.style.top = vv.offsetTop + 'px';
+    app.classList.toggle('kb', window.innerHeight - vv.height > 120);
+    if (window.scrollY) window.scrollTo(0, 0);
+  }
+  if (vv){ vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit) }
+  window.addEventListener('scroll', function(){ if (window.scrollY) window.scrollTo(0, 0) });
+  $('#inp').addEventListener('focus', function(){ setTimeout(fit, 50); setTimeout(fit, 350) });
+  $('#inp').addEventListener('blur', function(){ setTimeout(fit, 50); setTimeout(fit, 350) });
+  fit();
+})();
   if (o.limit) showLimit(o.limit, o.text);
   else {
     if (o.toast){ toast(o.toast, o.error); if (o.error && o.text && !$('#inp').value) $('#inp').value = o.text }
@@ -713,5 +774,22 @@ function onUpdate(o){
   }
 }
 markAI();
+
+// ---------- Клавіатура: поле вводу завжди одразу над клавіатурою ----------
+(function(){
+  var vv = window.visualViewport, app = $('#app');
+  function fit(){
+    if (!vv) return;
+    app.style.height = vv.height + 'px';
+    app.style.top = vv.offsetTop + 'px';
+    app.classList.toggle('kb', window.innerHeight - vv.height > 120);
+    if (window.scrollY) window.scrollTo(0, 0);
+  }
+  if (vv){ vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit) }
+  window.addEventListener('scroll', function(){ if (window.scrollY) window.scrollTo(0, 0) });
+  $('#inp').addEventListener('focus', function(){ setTimeout(fit, 50); setTimeout(fit, 350) });
+  $('#inp').addEventListener('blur', function(){ setTimeout(fit, 50); setTimeout(fit, 350) });
+  fit();
+})();
 render();
 </script></body></html>`
