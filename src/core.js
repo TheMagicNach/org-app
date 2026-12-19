@@ -229,6 +229,28 @@ function parseLimit(err) {
   return { daily, until }
 }
 
+// Лічильник запитів за "тихоокеанську" добу (так рахує Google)
+function pacificDay() {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())
+  } catch (e) {
+    return new Date(Date.now() - 8 * 3600000).toISOString().slice(0, 10)
+  }
+}
+
+function aiUsage(d) {
+  const day = pacificDay()
+  const u = d.settings.aiUse && d.settings.aiUse.day === day ? d.settings.aiUse : { day, count: 0 }
+  const limit = d.settings.aiDailyLimit || 500
+  return { count: u.count, limit, left: Math.max(0, limit - u.count), resetAt: nextPacificMidnight().getTime() }
+}
+
+function countAI(d) {
+  const day = pacificDay()
+  if (!d.settings.aiUse || d.settings.aiUse.day !== day) d.settings.aiUse = { day, count: 0 }
+  d.settings.aiUse.count++
+}
+
 async function aiStatus() {
   const d = await load()
   const l = d.settings.aiLimit
@@ -300,6 +322,7 @@ ${todoCatLines}
     generationConfig: { responseMimeType: "application/json", temperature: 0.2 }
   })
   let res
+  countAI(d)
   try {
     res = await r.loadJSON()
   } catch (e) {
@@ -470,4 +493,4 @@ function guessLists(text) {
   return out.length ? out : ["shopping", "todo"]
 }
 
-module.exports = { aiStatus, LISTS, load, save, newId, parseLocal, fmt, eventsBetween, ensureKey, process, remindLabel, syncReminders }
+module.exports = { aiStatus, aiUsage, LISTS, load, save, newId, parseLocal, fmt, eventsBetween, ensureKey, process, remindLabel, syncReminders }

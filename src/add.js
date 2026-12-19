@@ -17,6 +17,8 @@ module.exports.run = async (core, input) => {
   try {
     const lines = await core.process(text)
     msg = lines.length ? lines.join("\n") : "Нічого не знайшов у тексті"
+    const u = core.aiUsage(await core.load())
+    if (u.count >= u.limit * 0.8) msg += "\n⚠️ AI на сьогодні майже все: залишилось ~" + u.left + " з " + u.limit
   } catch (e) {
     if (e.limit) {
       const df = new DateFormatter(); df.locale = "uk_UA"; df.dateFormat = "d MMM, HH:mm"

@@ -169,6 +169,9 @@ header{position:relative}
 .limit .act .p{background:var(--accent);color:#fff}
 .limit .act .s{background:var(--card);color:var(--text)}
 .aioff{opacity:.45}
+#aipill{border:0;border-radius:14px;padding:5px 10px;margin-top:8px;font-size:13px;font-weight:700;display:none}
+#aipill.warn{display:inline-block;background:rgba(255,159,10,.2);color:#ff9f0a}
+#aipill.bad{display:inline-block;background:rgba(255,59,48,.2);color:#ff3b30}
 .sw{transition:max-height .35s ease,opacity .35s ease,margin .35s ease}
 .sw.going{opacity:.35}
 .item .chk{transition:background .2s,border-color .2s,transform .2s}
@@ -186,7 +189,7 @@ header{position:relative}
 .dlg .ok{background:var(--accent);color:#fff}
 .dlg .off{background:var(--bg);color:#ff3b30}
 </style></head><body>
-<header><h1 id="title"></h1><div class="sub" id="sub"></div><button id="hist">🕘 Історія</button></header>
+<header><h1 id="title"></h1><div class="sub" id="sub"></div><button id="hist">🕘 Історія</button><button id="aipill"></button></header>
 <div class="tabs" id="tabs"></div>
 <main id="main"></main>
 <div class="bar">
@@ -491,6 +494,7 @@ function historySheet(){
   bg.classList.add('show');
 }
 $('#hist').onclick = historySheet;
+$('#aipill').onclick = function(){ aiInfo(false) };
 
 // ---------- Жести ----------
 // Свайп вправо = виконано (у нотатках = видалити), вліво = видалити.
@@ -634,7 +638,48 @@ function left(t){
   if (m < 1) return 'менше хвилини'; if (m < 60) return m + ' хв';
   return Math.floor(m / 60) + ' год ' + (m % 60) + ' хв';
 }
-function markAI(){ $('#ai').classList.toggle('aioff', !!(aiLimit && aiLimit.until > Date.now())) }
+function pacDay(){ try { return new Intl.DateTimeFormat('en-CA', {timeZone:'America/Los_Angeles', year:'numeric', month:'2-digit', day:'2-digit'}).format(new Date()) } catch(e){ return '' } }
+function nextReset(){
+  try {
+    var p = new Intl.DateTimeFormat('en-US', {timeZone:'America/Los_Angeles', hour:'numeric', minute:'numeric', second:'numeric', hour12:false}).formatToParts(new Date());
+    var g = function(t){ var x = p.find(function(q){ return q.type === t }); return x ? +x.value : 0 };
+    return Date.now() + (86400 - ((g('hour') % 24) * 3600 + g('minute') * 60 + g('second'))) * 1000;
+  } catch(e){ return Date.now() + 10 * 3600e3 }
+}
+function usage(){
+  var st = data.settings || {}, lim = st.aiDailyLimit || 500;
+  var c = st.aiUse && st.aiUse.day === pacDay() ? st.aiUse.count : 0;
+  return {count:c, limit:lim, left:Math.max(0, lim - c)};
+}
+var warnedAt = 0;
+function markAI(){
+  $('#ai').classList.toggle('aioff', !!(aiLimit && aiLimit.until > Date.now()));
+  var u = usage(), pill = $('#aipill'), r = u.count / u.limit;
+  pill.className = r >= 0.9 ? 'bad' : r >= 0.7 ? 'warn' : '';
+  pill.textContent = '✨ AI: залишилось ' + u.left + ' з ' + u.limit + ' на сьогодні ›';
+}
+function checkLow(){
+  var u = usage(), r = u.count / u.limit;
+  var lvl = r >= 0.95 ? 2 : r >= 0.8 ? 1 : 0;
+  if (lvl > warnedAt){ warnedAt = lvl; aiInfo(true) }
+}
+function aiInfo(warn){
+  var u = usage(), bg = $('#sheetbg'), s = $('#sheet');
+  s.innerHTML = '<div class="dlg"><h3>' + (warn ? '⚠️ AI-запити на сьогодні закінчуються' : '✨ AI-запити сьогодні') + '</h3>' +
+    '<div class="info" style="font-size:16px;color:var(--text)">Використано <b>' + u.count + '</b> з ' + u.limit + ' · залишилось <b>' + u.left + '</b><br>' +
+    'Скинеться: ' + fmtWhen(nextReset()) + ' (через ' + left(nextReset()) + ')<br><br>' +
+    '<span style="color:var(--sub)">Коли закінчиться — все, крім ✨, працює як завжди: ＋, галочки, свайпи, нагадування. Гроші не спишуться.<br>Точний ліміт свого ключа видно на aistudio.google.com/rate-limit — впиши його нижче.</span></div>' +
+    '<label>Мій денний ліміт</label><input type="number" id="alim" value="' + u.limit + '" inputmode="numeric">' +
+    '<div class="row"><button class="ok" id="aok">Зрозуміло</button></div></div>';
+  function close(){ bg.classList.remove('show') }
+  bg.onclick = function(e){ if (e.target === bg) close() };
+  $('#aok').onclick = function(){
+    var v = parseInt($('#alim').value, 10);
+    if (v > 0 && v !== u.limit){ data.settings.aiDailyLimit = v; save(); }
+    close(); markAI();
+  };
+  bg.classList.add('show');
+}
 function showLimit(l, text){
   aiLimit = l; markAI();
   var target = tab === 'events' ? 'todo' : tab;
@@ -660,8 +705,12 @@ function onUpdate(o){
   if (o.data) data = o.data;
   if (o.events) events = o.events;
   busy(false); render();
+  markAI();
   if (o.limit) showLimit(o.limit, o.text);
-  else if (o.toast){ toast(o.toast, o.error); if (o.error && o.text && !$('#inp').value) $('#inp').value = o.text }
+  else {
+    if (o.toast){ toast(o.toast, o.error); if (o.error && o.text && !$('#inp').value) $('#inp').value = o.text }
+    checkLow();
+  }
 }
 markAI();
 render();
