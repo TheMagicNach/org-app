@@ -340,6 +340,7 @@ async function process(text) {
   const actions = await askGemini(text, evs, d)
   const lines = []
   const top = {}
+  const sorted = {}, recat = {}
 
   for (const a of actions) {
     try {
@@ -367,15 +368,14 @@ async function process(text) {
       } else if (a.op === "set_cat") {
         const f = findItem(d, a.id)
         const c = f && CATKEY[f.list] ? d[CATKEY[f.list]].find(x => x.id === a.cat) : null
-        if (f && c) { f.item.cat = c.id; lines.push(c.emoji + " " + f.item.text + " → " + c.name) }
+        if (f && c) { f.item.cat = c.id; recat[f.list] = true; lines.push(c.emoji + " " + f.item.text + " → " + c.name) }
       } else if (a.op === "new_cat" && a.name) {
         const id = "c" + newId()
         d[CATKEY[a.list] || "categories"].push({ id, name: a.name, emoji: a.emoji || "🏷", color: /^#[0-9a-f]{6}$/i.test(a.color || "") ? a.color : "#8e8e93" })
         lines.push("🏷 Нова категорія: " + (a.emoji || "") + " " + a.name)
       } else if (a.op === "sort" || a.op === "sort_shopping") {
-        const l = CATKEY[a.list] ? a.list : "shopping"
-        sortByCat(d, l)
-        lines.push("↕︎ " + LISTS[l] + ": відсортовано")
+        const ls = CATKEY[a.list] ? [a.list] : a.op === "sort_shopping" ? ["shopping"] : guessLists(text)
+        for (const l of ls) { sortByCat(d, l); sorted[l] = true; lines.push("↕︎ " + LISTS[l] + ": відсортовано") }
       } else if (a.op === "update_item") {
         const f = findItem(d, a.id)
         if (f) {
@@ -397,8 +397,21 @@ async function process(text) {
       lines.push("⚠️ " + e.message)
     }
   }
+  // Якщо просили відсортувати, а AI забув дію sort — сортуємо самі
+  if (/сорт|розклад|упоряд|згрупу/i.test(text)) {
+    const want = new Set(guessLists(text).concat(Object.keys(recat)))
+    for (const l of want) if (!sorted[l]) { sortByCat(d, l); lines.push("↕︎ " + LISTS[l] + ": відсортовано") }
+  }
   await save(d)
   return lines
+}
+
+function guessLists(text) {
+  const t = String(text).toLowerCase()
+  const out = []
+  if (/справ|задач|todo/.test(t)) out.push("todo")
+  if (/покуп|купів|shopping/.test(t)) out.push("shopping")
+  return out.length ? out : ["shopping", "todo"]
 }
 
 module.exports = { LISTS, load, save, newId, parseLocal, fmt, eventsBetween, ensureKey, process, remindLabel, syncReminders }

@@ -309,7 +309,7 @@ function toggleDone(it){
   }, 550);
   setTimeout(function(){
     it.done = true; it.doneAt = Date.now(); save(); render();
-    toast('✓ ' + it.text + (tab === 'shopping' ? ' → у «Виконані»' : ''));
+    toast('✓ ' + it.text + (hasCats() ? ' → у «Виконані»' : ''));
   }, 950);
 }
 
@@ -372,7 +372,7 @@ function render(){
     $('#sub').textContent = list.length ? (open.length ? 'Залишилось: ' + open.length : 'Все зроблено 🎉') : '';
     if (!list.length) h = '<div class="empty">Тут поки порожньо<small>Напиши внизу і натисни ＋ або ✨</small></div>';
     if (hasCats() && open.length > 1) h += '<div class="tools"><button id="sortcat">↕︎ Сортувати за категоріями</button></div>';
-    if (tab === 'shopping'){
+    if (hasCats()){
       open.forEach(function(it){ h += rowHtml(it) });
       if (done.length){
         h += '<div class="donebox' + (showDone ? ' open' : '') + '"><button class="donehead" id="donetoggle"><span>✓ Виконані · ' + done.length + '</span><span class="ar">›</span></button><div class="donelist">';
@@ -382,7 +382,7 @@ function render(){
     } else {
       open.concat(done).forEach(function(it){ h += rowHtml(it) });
     }
-    if (done.length && tab !== 'shopping') h += '<button class="clear" id="clear">Очистити виконані (' + done.length + ')</button>';
+    if (done.length && !hasCats()) h += '<button class="clear" id="clear">Очистити виконані (' + done.length + ')</button>';
   }
   $('#main').innerHTML = h;
   $('#plus').style.display = tab === 'events' ? 'none' : '';
