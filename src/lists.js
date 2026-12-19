@@ -542,9 +542,8 @@ function openDrawer(){
   $('#drawer').innerHTML = '<h2>Org</h2>' +
     '<button class="di' + (view === 'lists' ? ' on' : '') + '" data-v="lists"><span class="e">📋</span><span>Мої списки<small>Покупки, справи, нотатки, події · ' + nOpen + ' відкритих</small></span></button>' +
     '<button class="di' + (view === 'routine' ? ' on' : '') + '" data-v="routine"><span class="e">🔁</span><span>Рутина<small>Розклад дня і тижня · сьогодні ' + nR + '</small></span></button>' +
-    '<button class="di" data-a="hist"><span class="e">🕘</span><span>Історія<small>Видалене за 7 днів</small></span></button>' +
     '<button class="di" data-a="ai"><span class="e">✨</span><span>AI-ліміт<small>Залишилось ' + usage().left + ' з ' + usage().limit + ' сьогодні</small></span></button>' +
-    '<div class="hint">Свайп від лівого краю — відкрити меню</div>';
+    '';
   $('#drawer').classList.add('show'); $('#drawerbg').classList.add('show');
 }
 function closeDrawer(){ $('#drawer').classList.remove('show'); $('#drawerbg').classList.remove('show') }
@@ -576,7 +575,7 @@ function render(){
     if (tab === 'note'){
       var cp = curPage();
       $('#title').textContent = cp.id === 'main' && pages().length === 1 ? 'Нотатки' : cp.emoji + ' ' + cp.name;
-      h += '<div class="pagebar"><button id="pgopen">📄 ' + esc(cp.name) + ' ▾</button><small>' + (pages().length > 1 ? pages().length + ' сторінок · ' : '') + 'або двічі тапни 📝</small></div>';
+      h += '<div class="pagebar"><button id="pgopen">📄 ' + esc(cp.name) + ' ▾</button></div>';
     }
     $('#sub').textContent = tab === 'note' ? (list.length ? list.length + ' ' + plural(list.length, 'нотатка', 'нотатки', 'нотаток') : '') : list.length ? (open.length ? 'Залишилось: ' + open.length : 'Все зроблено 🎉') : '';
     if (!list.length) h += '<div class="empty">Тут поки порожньо<small>Напиши внизу і натисни ＋ або ✨</small></div>';
