@@ -21,6 +21,7 @@ async function load() {
   if (!d.settings.lock) d.settings.lock = "shopping"
   if (!Array.isArray(d.categories) || !d.categories.length) d.categories = DEFAULT_CATS.slice()
   if (!Array.isArray(d.todoCategories) || !d.todoCategories.length) d.todoCategories = DEFAULT_TODO_CATS.slice()
+  if (!Array.isArray(d.routine)) d.routine = []
   // Історія видаленого: тримаємо 7 днів, максимум 300 записів
   d.history = (Array.isArray(d.history) ? d.history : [])
     .filter(h => h && Date.now() - (h.removedAt || 0) < 7 * 86400000).slice(0, 300)
@@ -257,7 +258,7 @@ async function aiStatus() {
   return l && l.until > Date.now() ? l : null
 }
 
-async function askGemini(text, evs, d) {
+async function askGemini(text, evs, d, opts) {
   if (!(await ensureKey())) throw new Error("Немає ключа Gemini")
   const blocked = d.settings.aiLimit
   if (blocked && blocked.until > Date.now()) throw limitError(blocked)
@@ -274,6 +275,10 @@ async function askGemini(text, evs, d) {
     d[k].filter(i => !i.done).map(i => i.id + " | " + k + " | " + i.text + (CATKEY[k] ? " | категорія " + (i.cat || "немає") : "") + (i.remind ? " | нагадування " + i.remind + (i.repeat && i.repeat !== "none" ? " " + i.repeat : "") : ""))
   ).join("\n") || "(немає)"
 
+  const DAYN = ["нд", "пн", "вт", "ср", "чт", "пт", "сб"]
+  const routineLines = d.routine.map(r => r.id + " | " + r.time + " | " + (r.days.length === 7 ? "щодня" : r.days.map(x => DAYN[x]).join(",")) + " | " + r.text).join("\n") || "(порожньо)"
+  const viewHint = opts && opts.view === "routine" ? "\nКористувач зараз на екрані «Рутина»: усе, що він пише з часом або днями тижня, — це routine_add, якщо явно не сказано інше.\n" : ""
+
   const prompt = `Ти органайзер. Зараз ${fmt(new Date(), "yyyy-MM-dd'T'HH:mm, EEEE")} (Фінляндія).
 
 Події в календарі (id | початок | тривалість | назва):
@@ -288,11 +293,17 @@ ${catLines}
 Категорії справ (id | назва):
 ${todoCatLines}
 
+Рутина — тижневий розклад (id | час | дні | що):
+${routineLines}
+${viewHint}
 Перетвори текст користувача на дії. Можливі дії:
 - {"op":"add","list":"shopping|todo|note","text":"","cat":"","due":"YYYY-MM-DD","remind":"","repeat":"none"} — новий пункт. Для shopping і todo ЗАВЖДИ вкажи cat — id найкращої категорії з відповідного списку вище (якщо нічого не підходить — "other"). Наприклад, "подивитися фільм" → watch, "помити посуд" → clean, щоденна рутина → routine. shopping: що купити, тільки товар з кількістю. todo: справа, яку треба зробити. note: запам'ятати на майбутнє. due тільки якщо названо день.
   Нагадування: якщо для справи названо час ("о 18", "завтра о 10 замести квартиру", "нагадай о 20 подзвонити мамі"), це todo з remind "YYYY-MM-DDTHH:mm", а НЕ подія календаря.
-  Рутина, що повторюється ("щодня о 8 зарядка", "кожен понеділок о 19 винести сміття", "по буднях о 7 ліки"): todo з remind (найближчий такий день і час) і repeat "daily" | "weekdays" | "weekly" | "monthly".
+  Повторюване нагадування ТІЛЬКИ якщо прямо сказано "нагадуй" ("нагадуй щодня о 21 пити ліки"): todo з remind і repeat "daily" | "weekdays" | "weekly" | "monthly".
   Якщо час не названо, remind порожній.
+- {"op":"routine_add","text":"","time":"HH:MM","days":[1,2,3,4,5,6,0]} — пункт тижневого розкладу (рутини), що повторюється у певні дні в певний час: "щодня о 7 підйом", "пн, ср, пт о 18 зал", "в суботу в обід прибирання". days — дні тижня: 1=пн, 2=вт, 3=ср, 4=чт, 5=пт, 6=сб, 0=нд; щодня = всі 7; по буднях = [1,2,3,4,5]; вихідні = [6,0]. Час словами: ранок 08:00, обід 13:00, вечір 19:00, ніч 22:00. Кілька різних дій — кілька routine_add.
+- {"op":"routine_update","id":"","text":"","time":"HH:MM","days":[]} — змінити пункт рутини (тільки поля, що міняються).
+- {"op":"routine_delete","id":""} — прибрати пункт рутини, тільки на пряме прохання.
 Календар (event_add) тільки для зустрічей, візитів, подій з іншими людьми, днів народження, поїздок, зайнятості на кілька днів. Особисті справи з часом ("прибрати", "купити", "подзвонити", "зробити") — це todo з remind.
 - {"op":"event_add","title":"","start":"YYYY-MM-DDTHH:mm","end":"","durationMin":60,"allDay":false,"repeat":"none"} — нова подія.
   Без часу: allDay true, start "YYYY-MM-DD".
@@ -413,10 +424,10 @@ function findItem(d, id) {
   return null
 }
 
-async function process(text) {
+async function process(text, opts) {
   const evs = await upcoming()
   const d = await load()
-  const actions = await askGemini(text, evs, d)
+  const actions = await askGemini(text, evs, d, opts)
   const lines = []
   const top = {}
   const sorted = {}, recat = {}
@@ -441,6 +452,21 @@ async function process(text) {
         lines.push(await updateEvent(a, evs))
       } else if (a.op === "event_delete") {
         lines.push(await deleteEvent(a, evs))
+      } else if (a.op === "routine_add" && a.text) {
+        const r = routineEntry(a)
+        if (r) { d.routine.push(r); lines.push("🔁 " + r.text + " · " + routineLabel(r)) }
+      } else if (a.op === "routine_update") {
+        const r = d.routine.find(x => x.id === a.id)
+        if (r) {
+          if (a.text) r.text = a.text
+          if (/^\d{1,2}:\d{2}$/.test(a.time || "")) r.time = pad2(a.time)
+          const days = normDays(a.days)
+          if (days) r.days = days
+          lines.push("🔁 " + r.text + " · " + routineLabel(r))
+        }
+      } else if (a.op === "routine_delete") {
+        const r = d.routine.find(x => x.id === a.id)
+        if (r) { d.routine = d.routine.filter(x => x !== r); lines.push("🗑 " + r.text) }
       } else if (a.op === "done") {
         const f = findItem(d, a.id)
         if (f) { f.item.done = true; f.item.doneAt = Date.now(); lines.push("✔️ " + f.item.text) }
@@ -483,6 +509,24 @@ async function process(text) {
   }
   await save(d)
   return lines
+}
+
+// ---------- Рутина ----------
+function pad2(t) { const [h, m] = String(t).split(":"); return String(+h).padStart(2, "0") + ":" + String(+m).padStart(2, "0") }
+function normDays(x) {
+  if (!Array.isArray(x)) return null
+  const days = [...new Set(x.map(Number).map(n => (n === 7 ? 0 : n)).filter(n => n >= 0 && n <= 6))]
+  return days.length ? days : null
+}
+function routineEntry(a) {
+  const time = /^\d{1,2}:\d{2}$/.test(a.time || "") ? pad2(a.time) : "09:00"
+  return { id: newId(), text: a.text, time, days: normDays(a.days) || [0, 1, 2, 3, 4, 5, 6], created: Date.now() }
+}
+function routineLabel(r) {
+  const N = ["нд", "пн", "вт", "ср", "чт", "пт", "сб"]
+  const s = [...r.days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7))
+  const days = s.length === 7 ? "щодня" : s.join() === "1,2,3,4,5" ? "по буднях" : s.join() === "6,0" ? "вихідні" : s.map(x => N[x]).join(", ")
+  return days + " о " + r.time
 }
 
 function guessLists(text) {

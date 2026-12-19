@@ -29,9 +29,9 @@ module.exports.run = async (core) => {
     try { await wv.evaluateJavaScript("onUpdate(" + JSON.stringify(o) + ")") } catch (e) {}
   }
 
-  async function runAI(text) {
+  async function runAI(text, view) {
     try {
-      const lines = await core.process(text)
+      const lines = await core.process(text, { view })
       d = await core.load()
       await push({ data: d, events: await getEvents(), toast: lines.join("\n") || "Нічого не знайшов у тексті" })
     } catch (e) {
@@ -57,7 +57,7 @@ module.exports.run = async (core) => {
       d = msg.data
       core.save(d)
     } else if (msg.type === "ai") {
-      runAI(msg.text)
+      runAI(msg.text, msg.view)
     } else if (msg.type === "delEvent") {
       delEvent(msg.id)
     } else if (msg.type === "openCal") {
@@ -121,6 +121,33 @@ input.edit{width:100%;border:0;background:none;font:inherit;color:inherit;outlin
 #app.kb .bar{padding-bottom:8px}
 #app.kb header{display:none}
 #app.kb .tabs{padding-top:calc(env(safe-area-inset-top) + 8px)}
+#menu{position:absolute;left:16px;top:calc(env(safe-area-inset-top) + 20px);border:0;background:var(--card);color:var(--text);border-radius:18px;width:40px;height:36px;font-size:18px;display:none}
+.drawerbg{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:40;opacity:0;pointer-events:none;transition:.25s}
+.drawerbg.show{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:0;bottom:0;right:0;width:78%;max-width:340px;background:var(--bg);z-index:41;transform:translateX(100%);transition:transform .28s cubic-bezier(.2,.8,.2,1);padding:calc(env(safe-area-inset-top) + 24px) 16px 20px;box-shadow:-10px 0 30px rgba(0,0,0,.25);display:flex;flex-direction:column;gap:8px}
+.drawer.show{transform:none}
+.drawer h2{margin:0 6px 10px;font-size:28px}
+.drawer .di{display:flex;align-items:center;gap:12px;border:0;background:var(--card);color:var(--text);border-radius:16px;padding:15px 14px;font-size:17px;text-align:left}
+.drawer .di.on{background:var(--accent);color:#fff}
+.drawer .di .e{font-size:22px;width:28px;text-align:center}
+.drawer .di small{display:block;font-size:12px;opacity:.7;margin-top:2px}
+.drawer .hint{margin-top:auto;color:var(--sub);font-size:13px;text-align:center}
+.edge{position:fixed;top:0;bottom:0;right:0;width:18px;z-index:30}
+.days{display:flex;gap:6px;padding:12px 16px}
+.days button{flex:1;border:0;background:var(--card);color:var(--text);border-radius:12px;padding:9px 0;font-size:14px;font-weight:600;position:relative}
+.days button.on{background:var(--accent);color:#fff}
+.days button.today::after{content:'';position:absolute;left:50%;bottom:3px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:currentColor}
+.rt{display:flex;align-items:center;gap:12px;background:var(--card);border-radius:16px;padding:12px 14px;margin-bottom:8px}
+.rt .tm{flex:none;min-width:58px;font-weight:700;font-size:16px;color:var(--accent)}
+.rt .tx{flex:1;min-width:0}
+.rt .tx small{display:block;color:var(--sub);font-size:12px;margin-top:2px}
+.rt.past .tm,.rt.past .tx{opacity:.45}
+.rt.now{box-shadow:inset 4px 0 0 var(--accent)}
+.daychk{display:flex;gap:6px;margin:6px 0 4px}
+.daychk span{flex:1;text-align:center;padding:10px 0;border-radius:10px;background:var(--bg);font-weight:600;font-size:14px}
+.daychk span.on{background:var(--accent);color:#fff}
+.quick{display:flex;gap:6px;margin:8px 0 0}
+.quick span{flex:1;text-align:center;padding:8px 0;border-radius:10px;background:var(--bg);color:var(--sub);font-size:13px}
 #app.kb ~ .toast{bottom:auto;top:calc(env(safe-area-inset-top) + 76px)}
 @keyframes pulse{50%{opacity:.4}}
 .sheetbg{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:flex-end;z-index:20;opacity:0;pointer-events:none;transition:.2s}
@@ -136,11 +163,12 @@ input.edit{width:100%;border:0;background:none;font:inherit;color:inherit;outlin
 .toast.err{background:#c62828}
 .rem{color:var(--accent)!important}
 header{position:relative}
+header h1{margin-top:44px!important}
 #hist{position:absolute;right:16px;top:calc(env(safe-area-inset-top) + 20px);border:0;background:var(--card);color:var(--text);border-radius:18px;padding:7px 12px;font-size:15px;font-weight:600}
 .sw{position:relative;margin-bottom:8px;border-radius:16px;overflow:hidden}
 .sw .item{margin-bottom:0;position:relative;z-index:1;transition:transform .2s ease}
 .sw.drag .item{transition:none}
-.sw .bg{position:absolute;inset:0;display:flex;align-items:center;justify-content:space-between;padding:0 22px;font-size:15px;font-weight:700;color:#fff}
+.sw .bg{position:absolute;inset:0;display:none;align-items:center;justify-content:space-between;padding:0 22px;font-size:15px;font-weight:700;color:#fff}
 .sw .bg.l{background:#34c759}
 .sw .bg.r{background:#ff3b30;justify-content:flex-end}
 .sw.out{max-height:0!important;margin-bottom:0;opacity:0;transition:all .25s ease}
@@ -197,7 +225,7 @@ header{position:relative}
 .dlg .off{background:var(--bg);color:#ff3b30}
 </style></head><body>
 <div id="app">
-<header><h1 id="title"></h1><div class="sub" id="sub"></div><button id="hist">🕘 Історія</button><button id="aipill"></button></header>
+<header><button id="menu" aria-label="Меню">☰</button><h1 id="title"></h1><div class="sub" id="sub"></div><button id="hist">🕘 Історія</button><button id="aipill"></button></header>
 <div class="tabs" id="tabs"></div>
 <main id="main"></main>
 <div class="bar">
@@ -206,12 +234,16 @@ header{position:relative}
   <button id="ai" class="ai">✨</button>
 </div>
 </div>
+<div class="edge" id="edge"></div>
+<div class="drawerbg" id="drawerbg"></div>
+<div class="drawer" id="drawer"></div>
 <div class="sheetbg" id="sheetbg"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast"></div>
 <div class="limit" id="limit"></div>
 <script>
 var INIT = __INIT__;
 var NAMES = {shopping:'Покупки', todo:'Справи', note:'Нотатки', events:'Події'};
+var HNAMES = {shopping:'Покупки', todo:'Справи', note:'Нотатки', routine:'Рутина'}, HICONS = {shopping:'🛒', todo:'✅', note:'📝', routine:'🔁'};
 var ICONS = {shopping:'🛒', todo:'✅', note:'📝', events:'📅'};
 var data = INIT.data, events = INIT.events, tab = INIT.tab;
 function $(s){ return document.querySelector(s) }
@@ -374,7 +406,92 @@ function newCatSheet(it){
   };
 }
 
+// ---------- Розділи (бокове меню) ----------
+var view = (data.settings && data.settings.view) || 'lists';
+var DAYS = [1,2,3,4,5,6,0], DN = ['Нд','Пн','Вт','Ср','Чт','Пт','Сб'];
+var rDay = new Date().getDay();
+function routine(){ return data.routine || (data.routine = []) }
+function rLabel(r){
+  var s = r.days.slice().sort(function(a, b){ return (a + 6) % 7 - (b + 6) % 7 }).join();
+  var d = r.days.length === 7 ? 'щодня' : s === '1,2,3,4,5' ? 'по буднях' : s === '6,0' ? 'вихідні' : r.days.slice().sort(function(a, b){ return (a + 6) % 7 - (b + 6) % 7 }).map(function(x){ return DN[x].toLowerCase() }).join(', ');
+  return d;
+}
+function renderRoutine(){
+  $('#title').textContent = 'Рутина';
+  var h = '<div class="days">';
+  var today = new Date().getDay();
+  DAYS.forEach(function(d){ h += '<button data-day="' + d + '" class="' + (d === rDay ? 'on ' : '') + (d === today ? 'today' : '') + '">' + DN[d] + '</button>' });
+  $('#tabs').innerHTML = h + '</div>';
+  $('#tabs').className = '';
+  var list = routine().filter(function(r){ return r.days.indexOf(rDay) >= 0 }).sort(function(a, b){ return a.time < b.time ? -1 : a.time > b.time ? 1 : 0 });
+  var dayName = ['неділю','понеділок','вівторок','середу','четвер','пʼятницю','суботу'][rDay];
+  $('#sub').textContent = rDay === today ? 'Сьогодні · ' + list.length + ' пунктів' : 'Розклад на ' + dayName;
+  h = '';
+  if (!list.length) h = '<div class="empty">На цей день порожньо<small>Напиши внизу, наприклад «щодня о 7 підйом» або «в суботу в обід прибирання», і натисни ✨</small></div>';
+  var nowM = new Date().getHours() * 60 + new Date().getMinutes(), nextFound = false;
+  list.forEach(function(r){
+    var m = +r.time.slice(0, 2) * 60 + +r.time.slice(3);
+    var cls = '';
+    if (rDay === today){ if (m + 30 < nowM) cls = ' past'; else if (!nextFound){ cls = ' now'; nextFound = true } }
+    h += '<div class="sw" data-rt="' + r.id + '"><div class="bg l" style="background:#ff3b30">🗑 Видалити</div><div class="bg r" style="display:none">Видалити 🗑</div><div class="rt item' + cls + '" data-rid="' + r.id + '"><div class="tm">' + r.time + '</div><div class="tx">' + esc(r.text) + '<small>🔁 ' + rLabel(r) + '</small></div><button class="more" data-rmore="' + r.id + '">⋯</button></div></div>';
+  });
+  $('#main').innerHTML = h;
+  $('#plus').style.display = '';
+  $('#inp').placeholder = 'щодня о 7 підйом, пн/ср/пт о 18 зал…';
+}
+function routineDialog(r){
+  var isNew = !r;
+  r = r || {text:'', time:'09:00', days:[rDay]};
+  var days = r.days.slice();
+  var bg = $('#sheetbg'), s = $('#sheet');
+  s.innerHTML = '<div class="dlg"><h3>' + (isNew ? '➕ Новий пункт рутини' : '✏️ Рутина') + '</h3>' +
+    '<label>Що робити</label><input id="rtx" value="' + esc(r.text) + '" placeholder="Наприклад: Зал">' +
+    '<label>Час</label><input type="time" id="rtm" value="' + r.time + '">' +
+    '<label>Дні</label><div class="daychk">' + DAYS.map(function(d){ return '<span data-d="' + d + '" class="' + (days.indexOf(d) >= 0 ? 'on' : '') + '">' + DN[d] + '</span>' }).join('') + '</div>' +
+    '<div class="quick"><span data-q="all">Щодня</span><span data-q="wd">Будні</span><span data-q="we">Вихідні</span></div>' +
+    '<div class="row">' + (isNew ? '' : '<button class="off" id="rdel">Видалити</button>') + '<button class="ok" id="rok">Зберегти</button></div>' +
+    '<button class="cancel" id="rcan" style="display:block;width:100%;border:0;background:none;color:var(--text);font-size:17px;padding:15px 6px;font-weight:600">Скасувати</button></div>';
+  function paint(){ s.querySelectorAll('[data-d]').forEach(function(x){ x.classList.toggle('on', days.indexOf(+x.dataset.d) >= 0) }) }
+  s.querySelectorAll('[data-d]').forEach(function(x){ x.onclick = function(){ var d = +x.dataset.d, i = days.indexOf(d); if (i >= 0) days.splice(i, 1); else days.push(d); paint() } });
+  s.querySelectorAll('[data-q]').forEach(function(x){ x.onclick = function(){ days = x.dataset.q === 'all' ? DAYS.slice() : x.dataset.q === 'wd' ? [1,2,3,4,5] : [6,0]; paint() } });
+  function close(){ bg.classList.remove('show') }
+  $('#rcan').onclick = close;
+  bg.onclick = function(e){ if (e.target === bg) close() };
+  $('#rok').onclick = function(){
+    var t = $('#rtx').value.trim(); if (!t){ $('#rtx').focus(); return }
+    if (!days.length){ toast('Вибери хоча б один день', true); return }
+    r.text = t; r.time = $('#rtm').value || '09:00'; r.days = days;
+    if (isNew){ r.id = uid(); r.created = Date.now(); routine().push(r) }
+    close(); save(); render(); toast('🔁 ' + r.text + ' · ' + rLabel(r) + ' о ' + r.time);
+  };
+  if ($('#rdel')) $('#rdel').onclick = function(){ removeRoutine(r); close() };
+  bg.classList.add('show');
+  if (isNew) setTimeout(function(){ $('#rtx').focus() }, 300);
+}
+function removeRoutine(r){
+  data.routine = routine().filter(function(x){ return x.id !== r.id });
+  data.history = data.history || [];
+  var h = JSON.parse(JSON.stringify(r)); h.list = 'routine'; h.removedAt = Date.now(); data.history.unshift(h);
+  save(); render(); toast('Видалено · є в 🕘 Історії');
+}
+function setView(v){ view = v; data.settings = data.settings || {}; data.settings.view = v; closeDrawer(); save(); render(); $('#main').scrollTop = 0 }
+function openDrawer(){
+  var nOpen = ['shopping','todo','note'].reduce(function(a, k){ return a + data[k].filter(function(i){ return !i.done }).length }, 0);
+  var today = new Date().getDay(), nR = routine().filter(function(r){ return r.days.indexOf(today) >= 0 }).length;
+  $('#drawer').innerHTML = '<h2>Org</h2>' +
+    '<button class="di' + (view === 'lists' ? ' on' : '') + '" data-v="lists"><span class="e">📋</span><span>Мої списки<small>Покупки, справи, нотатки, події · ' + nOpen + ' відкритих</small></span></button>' +
+    '<button class="di' + (view === 'routine' ? ' on' : '') + '" data-v="routine"><span class="e">🔁</span><span>Рутина<small>Розклад дня і тижня · сьогодні ' + nR + '</small></span></button>' +
+    '<button class="di" data-a="hist"><span class="e">🕘</span><span>Історія<small>Видалене за 7 днів</small></span></button>' +
+    '<button class="di" data-a="ai"><span class="e">✨</span><span>AI-ліміт<small>Залишилось ' + usage().left + ' з ' + usage().limit + ' сьогодні</small></span></button>' +
+    '<div class="hint">Свайп від правого краю — відкрити меню</div>';
+  $('#drawer').classList.add('show'); $('#drawerbg').classList.add('show');
+}
+function closeDrawer(){ $('#drawer').classList.remove('show'); $('#drawerbg').classList.remove('show') }
+
 function render(){
+  $('#menu').style.display = 'block';
+  if (view === 'routine'){ renderRoutine(); markAI(); return }
+  $('#tabs').className = 'tabs';
   var h = '';
   Object.keys(NAMES).forEach(function(k){
     var n = k === 'events' ? events.length : data[k].filter(function(i){ return !i.done }).length;
@@ -483,7 +600,7 @@ function historySheet(){
   var h = '<h3>🕘 Історія за 7 днів · тапни «Повернути»</h3><div class="hlist">';
   if (!hist.length) h += '<div class="empty" style="padding:30px">Порожньо</div>';
   hist.forEach(function(x, i){
-    h += '<div class="hrow"><div class="t">' + (x.done ? '✓ ' : '') + esc(x.text) + '<small>' + ICONS[x.list] + ' ' + NAMES[x.list] + ' · ' + ago(x.removedAt) + '</small></div><button data-restore="' + i + '">↩︎ Повернути</button></div>';
+    h += '<div class="hrow"><div class="t">' + (x.done ? '✓ ' : '') + esc(x.text) + '<small>' + HICONS[x.list] + ' ' + HNAMES[x.list] + ' · ' + ago(x.removedAt) + '</small></div><button data-restore="' + i + '">↩︎ Повернути</button></div>';
   });
   h += '</div>';
   if (hist.length) h += '<button class="red" id="hclear">Очистити історію</button>';
@@ -496,13 +613,35 @@ function historySheet(){
   s.querySelectorAll('[data-restore]').forEach(function(b){
     b.onclick = function(){
       var x = data.history.splice(+b.dataset.restore, 1)[0];
-      var list = x.list; delete x.list; delete x.removedAt; x.done = false;
-      data[list].unshift(x); save(); render(); historySheet(); toast('Повернуто в ' + NAMES[list]);
+      var list = x.list; delete x.list; delete x.removedAt;
+      if (list === 'routine') routine().push(x); else { x.done = false; data[list].unshift(x) }
+      save(); render(); historySheet(); toast('Повернуто в ' + HNAMES[list]);
     };
   });
   bg.classList.add('show');
 }
 $('#hist').onclick = historySheet;
+$('#menu').onclick = openDrawer;
+$('#drawerbg').onclick = closeDrawer;
+$('#drawer').onclick = function(e){
+  var b = e.target.closest('.di'); if (!b) return;
+  if (b.dataset.v) setView(b.dataset.v);
+  else if (b.dataset.a === 'hist'){ closeDrawer(); setTimeout(historySheet, 250) }
+  else if (b.dataset.a === 'ai'){ closeDrawer(); setTimeout(function(){ aiInfo(false) }, 250) }
+};
+// свайп від правого краю відкриває меню, свайп вправо по меню — закриває
+(function(){
+  var ex = 0, ey = 0, on = false;
+  $('#edge').addEventListener('touchstart', function(e){ ex = e.touches[0].clientX; ey = e.touches[0].clientY; on = true }, {passive:true});
+  $('#edge').addEventListener('touchmove', function(e){
+    if (!on) return; e.preventDefault();
+    if (ex - e.touches[0].clientX > 30 && Math.abs(e.touches[0].clientY - ey) < 60){ on = false; openDrawer() }
+  }, {passive:false});
+  $('#edge').addEventListener('touchend', function(){ on = false });
+  var dx0 = 0;
+  $('#drawer').addEventListener('touchstart', function(e){ dx0 = e.touches[0].clientX }, {passive:true});
+  $('#drawer').addEventListener('touchend', function(e){ if (e.changedTouches[0].clientX - dx0 > 60) closeDrawer() });
+})();
 $('#aipill').onclick = function(){ aiInfo(false) };
 
 // ---------- Жести ----------
@@ -515,7 +654,7 @@ $('#main').addEventListener('touchstart', function(e){
   var el = e.target.closest('.sw'); if (!el || e.target.tagName === 'INPUT') return;
   swEl = el; sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = 0; swiping = false;
   endHold();
-  if (!el.dataset.done) holdT = setTimeout(function(){
+  if (!el.dataset.done && view !== 'routine') holdT = setTimeout(function(){
     holdT = null; dragging = true; dragEl = el; lastY = sy;
     el.classList.add('lift');
     if (navigator.vibrate) navigator.vibrate(10);
@@ -576,8 +715,14 @@ $('#main').addEventListener('touchend', function(){
   if (!swiping) return;
   justSwiped = true; setTimeout(function(){ justSwiped = false }, 350);
   el.classList.remove('drag');
-  var it = findItem(el.dataset.sw);
   var row = el.querySelector('.item');
+  if (view === 'routine'){
+    var ro = routine().find(function(x){ return x.id === el.dataset.rt });
+    if (ro && Math.abs(dx) > 90){ row.style.transform = 'translateX(' + (dx > 0 ? '' : '-') + '100%)'; setTimeout(function(){ removeRoutine(ro) }, 250) }
+    else row.style.transform = '';
+    return;
+  }
+  var it = findItem(el.dataset.sw);
   var del = it && (dx < -90 || (tab === 'note' && dx > 90));
   if (del){
     row.style.transform = 'translateX(' + (dx > 0 ? '' : '-') + '100%)';
@@ -597,11 +742,18 @@ $('#main').addEventListener('contextmenu', function(e){ e.preventDefault() });
 function openCal(ev){ send({type:'openCal', start:ev.start}) }
 
 $('#tabs').onclick = function(e){
+  var dy = e.target.closest('[data-day]');
+  if (dy){ rDay = +dy.dataset.day; render(); return }
   var b = e.target.closest('.tab'); if (!b) return;
   tab = b.dataset.k; save(); render(); $('#main').scrollTop = 0;
 };
 $('#main').onclick = function(e){
   if (justSwiped) return;
+  if (view === 'routine'){
+    var rr = e.target.closest('[data-rid]'); if (!rr) return;
+    var ro = routine().find(function(x){ return x.id === rr.dataset.rid }); if (ro) routineDialog(ro);
+    return;
+  }
   if (e.target.closest('#donetoggle')){ showDone = !showDone; e.target.closest('.donebox').classList.toggle('open', showDone); return }
   if (e.target.id === 'sortcat'){ sortByCat(); save(); render(); toast('Відсортовано за категоріями'); return }
   if (e.target.id === 'clear'){ data[tab].filter(function(i){ return i.done }).forEach(function(i){ removeItem(tab, i) }); save(); render(); toast('Перенесено в 🕘 Історію'); return }
@@ -625,6 +777,7 @@ $('#main').onclick = function(e){
   else startEdit(it);
 };
 function addDirect(){
+  if (view === 'routine'){ var t0 = $('#inp').value.trim(); $('#inp').value = ''; $('#inp').blur(); routineDialog(null); if (t0) setTimeout(function(){ $('#rtx').value = t0 }, 20); return }
   var v = $('#inp').value.trim(); if (!v){ $('#inp').focus(); return }
   data[tab].unshift({id:uid(), text:v, done:false, created:Date.now()});
   $('#inp').value = ''; save(); render(); $('#main').scrollTop = 0; $('#inp').focus();
@@ -632,7 +785,7 @@ function addDirect(){
 function addAI(){
   var v = $('#inp').value.trim(); if (!v){ $('#inp').focus(); return }
   if (aiLimit && aiLimit.until > Date.now()){ showLimit(aiLimit, v); return }
-  $('#inp').value = ''; busy(true); send({type:'ai', text:v});
+  $('#inp').value = ''; busy(true); send({type:'ai', text:v, view:view});
 }
 $('#plus').onclick = addDirect;
 $('#ai').onclick = addAI;
