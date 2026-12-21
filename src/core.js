@@ -390,29 +390,45 @@ ${viewHint}
 
 Текст: """${text}"""`
 
-  const r = new Request(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`)
-  r.method = "POST"
-  r.timeoutInterval = 30
-  r.headers = { "Content-Type": "application/json", "x-goog-api-key": Keychain.get("gemini_key") }
-  r.body = JSON.stringify({
+  // Якщо Gemini перевантажений (503 "high demand") — пробуємо ще раз, потім запасні моделі.
+  const MODELS = [MODEL, MODEL, "gemini-flash-lite-latest", "gemini-2.5-flash"]
+  const body = JSON.stringify({
     contents: [{ parts: [{ text: prompt }] }],
     generationConfig: { responseMimeType: "application/json", temperature: 0.2 }
   })
-  let res
-  countAI(d)
-  try {
-    res = await r.loadJSON()
-  } catch (e) {
-    throw new Error("Немає інтернету або Gemini не відповідає")
+  let res = null, lastErr = null, busy = false
+  for (let i = 0; i < MODELS.length; i++) {
+    if (i) await new Promise(ok => Timer.schedule(i === 1 ? 1500 : 500, false, ok))
+    const r = new Request(`https://generativelanguage.googleapis.com/v1beta/models/${MODELS[i]}:generateContent`)
+    r.method = "POST"
+    r.timeoutInterval = 30
+    r.headers = { "Content-Type": "application/json", "x-goog-api-key": Keychain.get("gemini_key") }
+    r.body = body
+    countAI(d)
+    try {
+      res = await r.loadJSON()
+    } catch (e) {
+      lastErr = "net"; res = null; continue
+    }
+    const err = res && res.error
+    if (err && (err.code === 429 || err.status === "RESOURCE_EXHAUSTED")) {
+      const info = parseLimit(err)
+      d.settings.aiLimit = info
+      fm.writeString(path, JSON.stringify(d, null, 1))
+      throw limitError(info)
+    }
+    if (err && (err.code >= 500 || err.status === "UNAVAILABLE" || /high demand|overloaded/i.test(err.message || ""))) { busy = true; lastErr = err; res = null; continue }
+    if (err && (err.code === 404 || err.status === "NOT_FOUND")) { lastErr = err; res = null; continue }
+    if (res && res.candidates) break
+    lastErr = err; res = null
+    if (err) break
   }
-  if (res.error && (res.error.code === 429 || res.error.status === "RESOURCE_EXHAUSTED")) {
-    const info = parseLimit(res.error)
-    d.settings.aiLimit = info
-    fm.writeString(path, JSON.stringify(d, null, 1))
-    throw limitError(info)
+  if (!res) {
+    if (busy) throw new Error("Gemini зараз перевантажений — це тимчасово і на боці Google. Спробуй за хвилину або натисни ＋, щоб записати без AI.")
+    if (lastErr === "net") throw new Error("Немає інтернету або Gemini не відповідає")
+    throw new Error(lastErr && lastErr.message ? lastErr.message : "Gemini не відповів")
   }
   if (d.settings.aiLimit) delete d.settings.aiLimit
-  if (!res.candidates) throw new Error(res.error ? res.error.message : "Gemini не відповів")
   const raw = res.candidates[0].content.parts[0].text.replace(/```json|```/g, "").trim()
   return JSON.parse(raw).actions || []
 }
